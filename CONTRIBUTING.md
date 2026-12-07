@@ -235,7 +235,7 @@ par PR et doit être approuvée par **tous** les membres.
 | Membre | Lu et accepté (date) |
 |---|---|
 | Maniang DIENG | |
-| Awa Yombé MANE | |
+| Awa Yombé MANE | 07/12/2026 |
 | Yaya DRAME | |
 | Mame Diarra DRAME | |
 
