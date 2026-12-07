@@ -1,0 +1,34 @@
+name: Tâche
+description: Une tâche du backlog (fonctionnalité, infra, documentation, rapport)
+labels: []
+body:
+  - type: textarea
+    id: contexte
+    attributes:
+      label: Contexte
+      description: Pourquoi cette tâche, et quelle étape du sujet / partie de la fiche de cadrage elle couvre.
+    validations:
+      required: true
+  - type: textarea
+    id: travail
+    attributes:
+      label: Travail à faire
+      description: Liste de cases à cocher.
+      value: |
+        - [ ] 
+    validations:
+      required: true
+  - type: textarea
+    id: criteres
+    attributes:
+      label: Critères d'acceptation
+      description: Conditions vérifiables par le relecteur.
+      value: |
+        - [ ] 
+    validations:
+      required: true
+  - type: textarea
+    id: dependances
+    attributes:
+      label: Dépendances
+      description: Issues qui doivent être terminées avant (ex. « Dépend de #3 »).

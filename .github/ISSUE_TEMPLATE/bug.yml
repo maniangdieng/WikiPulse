@@ -1,0 +1,23 @@
+name: Bug
+description: Un comportement incorrect constaté
+labels: ["bug"]
+body:
+  - type: textarea
+    id: constat
+    attributes:
+      label: Ce qui se passe
+    validations:
+      required: true
+  - type: textarea
+    id: attendu
+    attributes:
+      label: Ce qui était attendu
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Comment reproduire
+      description: Commandes, service concerné, logs utiles (sans secret ni pseudonyme).
+    validations:
+      required: true

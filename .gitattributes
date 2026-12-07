@@ -1,0 +1,7 @@
+# Fins de ligne LF pour tout le dépôt : les scripts tournent sous Linux (Docker, VM Oracle)
+* text=auto eol=lf
+*.sh text eol=lf
+*.pdf binary
+*.png binary
+*.jpg binary
+*.pbix binary
