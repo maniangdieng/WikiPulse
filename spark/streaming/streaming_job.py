@@ -94,7 +94,16 @@ def demarrer_console(indicateur, nom):
 
 
 def main():
-    spark = SparkSession.builder.appName("wikipulse-streaming").getOrCreate()
+    spark = (
+        SparkSession.builder.appName("wikipulse-streaming")
+        # Peu de partitions : 200 partitions d'état par requête (valeur par défaut)
+        # sont trop lourdes pour le profil léger (2 CPU, 12 Go au total).
+        .config(
+            "spark.sql.shuffle.partitions",
+            os.environ.get("SHUFFLE_PARTITIONS", "8"),
+        )
+        .getOrCreate()
+    )
     spark.sparkContext.setLogLevel("WARN")
 
     evenements = lire_evenements(spark)
@@ -104,7 +113,5 @@ def main():
     demarrer_console(modifications_par_page(evenements), "ind3")
 
     spark.streams.awaitAnyTermination()
-
-
 if __name__ == "__main__":
     main()
