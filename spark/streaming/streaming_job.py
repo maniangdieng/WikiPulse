@@ -3,15 +3,23 @@
 Lit le topic Kafka `wiki.recentchange` (clé = nom du wiki) et calcule
 des indicateurs sur des fenêtres temporelles.
 
-Indicateur 1 : nombre de modifications par minute et par wiki
-(fenêtre fixe d'une minute).
+Indicateur 1 : modifications par minute et par wiki (fenêtre fixe d'une minute).
+Indicateur 2 : part de robots et d'humains par wiki (fenêtre fixe de 5 minutes).
+Indicateur 3 : pages les plus modifiées sur 15 minutes (fenêtre glissante,
+               pas d'une minute).
 """
 
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql import types as T
 
-from common.config import TOPIC_RECENTCHANGE, charger_config
+from common.config import TOPIC_RECENTCHANGE, WIKIS_SUIVIS, charger_config
+
+INTERVALLE = "30 seconds"  # fréquence de calcul des micro-lots
+
+# Le checkpoint fige ce nombre au premier lancement : pour le changer,
+# il faut supprimer les checkpoints sur HDFS (décision à noter dans docs/conventions.md).
+SHUFFLE_PARTITIONS = 8
 
 # Champs de l'événement recentchange utilisés par les indicateurs.
 SCHEMA = T.StructType(
@@ -19,6 +27,7 @@ SCHEMA = T.StructType(
         T.StructField("type", T.StringType()),
         T.StructField("title", T.StringType()),
         T.StructField("wiki", T.StringType()),
+        T.StructField("namespace", T.IntegerType()),
         T.StructField("bot", T.BooleanType()),
         T.StructField("timestamp", T.LongType()),  # secondes Unix
     ]
@@ -59,29 +68,71 @@ def modifications_par_minute(evenements):
     )
 
 
+def part_bots_humains(evenements):
+    """Indicateur 2 : part de robots et d'humains par wiki (fenêtre de 5 min).
+
+    Un événement dont le champ `bot` est absent est compté comme humain.
+    """
+    return (
+        evenements.groupBy(F.window("event_time", "5 minutes"), "wiki")
+        .agg(
+            F.count("*").alias("nb_total"),
+            F.sum(F.when(F.col("bot"), 1).otherwise(0)).alias("nb_bots"),
+        )
+        .withColumn("nb_humains", F.col("nb_total") - F.col("nb_bots"))
+        .withColumn("part_bots", F.round(F.col("nb_bots") / F.col("nb_total"), 4))
+    )
+
+
+def modifications_par_page(evenements):
+    """Indicateur 3 : modifications par page sur 15 min, fenêtre glissante d'1 min.
+
+    On ne garde que les articles (namespace 0) des wikis suivis, pour limiter la
+    taille de l'état (commonswiki, par exemple, ferait exploser le nombre de pages).
+    On compte par (fenêtre, wiki, page). Le classement « top 10 » se fait à la
+    lecture (Elasticsearch / Kibana) : en mode update, un lot ne contient que
+    les lignes modifiées, un classement fait ici serait faux.
+    """
+    articles = evenements.filter(F.col("wiki").isin(*WIKIS_SUIVIS) & (F.col("namespace") == 0))
+    return (
+        articles.groupBy(F.window("event_time", "15 minutes", "1 minute"), "wiki", "title")
+        .count()
+        .withColumnRenamed("count", "nb_modifications")
+    )
+
+
+def demarrer_console(indicateur, nom, cfg):
+    """Lance une requête qui affiche l'indicateur en console (phase de test)."""
+    # Le checkpoint est sur HDFS : on peut redémarrer le job sans perte ni doublon
+    checkpoint = cfg.uri_hdfs(cfg.chemin_checkpoint(f"streaming_{nom}"))
+    return (
+        indicateur.writeStream.queryName(nom)
+        .outputMode("update")
+        .format("console")
+        .option("truncate", "false")
+        .option("checkpointLocation", checkpoint)
+        .trigger(processingTime=INTERVALLE)
+        .start()
+    )
+
+
 def main():
     cfg = charger_config()
     spark = (
         SparkSession.builder.appName("wikipulse-streaming")
         .config("spark.sql.session.timeZone", "UTC")
+        .config("spark.sql.shuffle.partitions", str(SHUFFLE_PARTITIONS))
         .getOrCreate()
     )
     spark.sparkContext.setLogLevel("WARN")
 
     evenements = lire_evenements(spark, cfg)
-    ind1 = modifications_par_minute(evenements)
 
-    # Le checkpoint est sur HDFS : on peut redémarrer le job sans perte ni doublon
-    checkpoint = cfg.uri_hdfs(cfg.chemin_checkpoint("streaming_ind1"))
+    demarrer_console(modifications_par_minute(evenements), "ind1", cfg)
+    demarrer_console(part_bots_humains(evenements), "ind2", cfg)
+    demarrer_console(modifications_par_page(evenements), "ind3", cfg)
 
-    requete = (
-        ind1.writeStream.outputMode("update")
-        .format("console")
-        .option("truncate", "false")
-        .option("checkpointLocation", checkpoint)
-        .start()
-    )
-    requete.awaitTermination()
+    spark.streams.awaitAnyTermination()
 
 
 if __name__ == "__main__":
