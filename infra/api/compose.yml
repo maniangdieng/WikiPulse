@@ -1,0 +1,8 @@
+# API FastAPI : 3 indicateurs + /health (plafond 0,1 Go)
+# Responsable : @MameDiarra-D — issue #29
+# Profil(s) : restitution   (ajouter aussi le profil « tout » à chaque service)
+#
+# Fichier à compléter dans l'issue. Copier le modèle de service de infra/README.md §3.
+# Tant qu'il ne contient aucun service, Compose l'ignore.
+
+services: {}

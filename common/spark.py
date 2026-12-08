@@ -1,0 +1,61 @@
+"""Création d'une SparkSession configurée pour le lakehouse (Iceberg + catalogue REST).
+
+Usage dans un job :
+
+    from common.spark import creer_spark
+    spark = creer_spark("bronze_vers_silver_pageviews")
+    spark.table(cfg.table("bronze", "pageviews"))
+
+Les versions sont figées ici et doivent correspondre à l'image Spark (infra/spark, #5).
+"""
+
+from __future__ import annotations
+
+from common.config import Config, charger_config
+
+SPARK_VERSION = "4.1.4"
+ICEBERG_VERSION = "1.12.0"
+ICEBERG_RUNTIME = f"org.apache.iceberg:iceberg-spark-runtime-4.1_2.13:{ICEBERG_VERSION}"
+
+
+def options_iceberg(cfg: Config) -> dict[str, str]:
+    """Options Spark du catalogue Iceberg REST (séparées pour être testables sans Spark)."""
+    cat = f"spark.sql.catalog.{cfg.iceberg_catalog}"
+    return {
+        "spark.sql.extensions": "org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions",
+        cat: "org.apache.iceberg.spark.SparkCatalog",
+        f"{cat}.type": "rest",
+        f"{cat}.uri": cfg.iceberg_rest_uri,
+        f"{cat}.warehouse": cfg.iceberg_warehouse,
+        "spark.sql.defaultCatalog": cfg.iceberg_catalog,
+        "spark.sql.session.timeZone": "UTC",
+    }
+
+
+def creer_spark(
+    nom_appli: str,
+    *,
+    iceberg: bool = True,
+    master: str | None = None,
+    cfg: Config | None = None,
+):
+    """SparkSession pour un job WikiPulse.
+
+    - iceberg=False : session simple, sans catalogue (tests unitaires, essais locaux).
+    - master : par défaut celui de la configuration (cluster Docker) ; "local[*]" pour un essai.
+    - Les jars Iceberg sont fournis par l'image Spark ; à défaut, ils sont téléchargés via
+      spark.jars.packages au premier lancement.
+    """
+    from pyspark.sql import SparkSession  # import tardif : common reste utilisable sans pyspark
+
+    cfg = cfg or charger_config()
+    builder = (
+        SparkSession.builder.appName(f"wikipulse-{nom_appli}")
+        .master(master or cfg.spark_master)
+        .config("spark.sql.session.timeZone", "UTC")
+    )
+    if iceberg:
+        builder = builder.config("spark.jars.packages", ICEBERG_RUNTIME)
+        for cle, valeur in options_iceberg(cfg).items():
+            builder = builder.config(cle, valeur)
+    return builder.getOrCreate()

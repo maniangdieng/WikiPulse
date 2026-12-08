@@ -1,0 +1,8 @@
+# Collecteur puis producteur EventStreams recentchange, service permanent (plafond 0,15 Go)
+# Responsable : @ashura-mane — issue #42, #13
+# Profil(s) : flux   (ajouter aussi le profil « tout » à chaque service)
+#
+# Fichier à compléter dans l'issue. Copier le modèle de service de infra/README.md §3.
+# Tant qu'il ne contient aucun service, Compose l'ignore.
+
+services: {}

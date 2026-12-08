@@ -1,0 +1,8 @@
+# Elasticsearch 8 (tas 1 Go, plafond 1,5 Go) + Kibana (plafond 1 Go)
+# Responsable : @MameDiarra-D — issue #7
+# Profil(s) : restitution   (ajouter aussi le profil « tout » à chaque service)
+#
+# Fichier à compléter dans l'issue. Copier le modèle de service de infra/README.md §3.
+# Tant qu'il ne contient aucun service, Compose l'ignore.
+
+services: {}

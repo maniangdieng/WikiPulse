@@ -1,0 +1,21 @@
+# WikiPulse — point d'entrée Docker Compose (Groupe 3, thème T3)
+#
+# Chaque service vit dans son propre fichier infra/<service>/compose.yml, maintenu par son
+# responsable : on ne modifie JAMAIS ce fichier pour ajouter un service, seulement le sien.
+# Conventions obligatoires (mem_limit, restart, arm64, profils…) : infra/README.md
+#
+# Démarrer une seule couche (recommandé sur un PC) :   make up PROFILS=stockage,calcul
+# Démarrer toute la plateforme (VM Oracle, 12 Go) :    make up PROFILS=tout
+
+name: wikipulse
+
+include:
+  - infra/hadoop/compose.yml        # HDFS NameNode + DataNode            — #3  @maniangdieng
+  - infra/kafka/compose.yml         # Kafka KRaft + Kafdrop                — #4  @ashura-mane
+  - infra/spark/compose.yml         # Spark master + worker                — #5  @Yahyadrame
+  - infra/iceberg-rest/compose.yml  # Catalogue Iceberg REST               — #5  @Yahyadrame
+  - infra/airflow/compose.yml       # Airflow LocalExecutor + PostgreSQL   — #6  @ashura-mane
+  - infra/elastic/compose.yml       # Elasticsearch + Kibana               — #7  @MameDiarra-D
+  - infra/producer/compose.yml      # Collecteur / producteur EventStreams — #42 #13 @ashura-mane
+  - infra/api/compose.yml           # API FastAPI (bonus)                  — #29 @MameDiarra-D
+  - infra/caddy/compose.yml         # Reverse proxy HTTPS                  — #31 @maniangdieng

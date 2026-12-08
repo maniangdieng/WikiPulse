@@ -1,0 +1,3 @@
+# Dépendances d'exécution communes (versions figées). Chaque service peut avoir son propre
+# requirements.txt dans son dossier (ingestion/, api/…) : ajoutez-y vos bibliothèques.
+pyspark==4.1.4
