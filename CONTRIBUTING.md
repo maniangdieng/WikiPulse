@@ -45,6 +45,13 @@ il tranche les priorités quand il y a désaccord.
 4. Un autre membre fait la review.
 5. Après approbation, l'auteur fusionne : l'issue se ferme automatiquement grâce à `Closes #n`.
 
+### Conservation de l'historique
+
+**On ne supprime jamais une issue, une PR ou un commentaire** : c'est la preuve de notre travail
+pour l'enseignante (rubrique R13). Une issue abandonnée ou en double est **fermée** avec le motif
+*Close as not planned* et un commentaire qui explique pourquoi. Une PR abandonnée est fermée sans
+fusion, avec un commentaire.
+
 ### Labels
 
 | Label | Sens |
