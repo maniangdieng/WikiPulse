@@ -1,0 +1,21 @@
+[project]
+name = "wikipulse"
+version = "0.1.0"
+description = "DataPulse G3/T3 : activité de Wikipédia (Pageviews × EventStreams)"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"
+markers = [
+    "spark: test qui démarre une SparkSession locale (plus lent, nécessite Java 17 ou 21)",
+]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+extend-exclude = ["airflow/logs"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]

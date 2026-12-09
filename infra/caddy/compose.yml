@@ -1,0 +1,8 @@
+# Caddy : seul point d'entrée HTTPS (80/443), Let's Encrypt (plafond 0,05 Go)
+# Responsable : @maniangdieng — issue #31
+# Profil(s) : exposition   (ajouter aussi le profil « tout » à chaque service)
+#
+# Fichier à compléter dans l'issue. Copier le modèle de service de infra/README.md §3.
+# Tant qu'il ne contient aucun service, Compose l'ignore.
+
+services: {}

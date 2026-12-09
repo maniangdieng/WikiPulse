@@ -26,17 +26,33 @@ Tout tourne dans Docker Compose, derrière un seul point d'entrée HTTPS (Caddy)
 [`docs/fiche-cadrage-G3-T3-v2.pdf`](docs/fiche-cadrage-G3-T3-v2.pdf) (corrigée après le retour de
 l'enseignante : [`docs/retour-cadrage.md`](docs/retour-cadrage.md)).
 
-## Démarrage
+## Démarrage local
 
-> À compléter au fil des sprints (issues de l'étape 9 et du déploiement).
+Prérequis : Docker avec Compose v2.20 ou plus (sous Windows : dans WSL 2), `make`, Python 3.12 et
+Java 17 ou 21 pour les tests. Détails et réglages WSL : [infra/README.md](infra/README.md).
 
 ```bash
 git clone https://github.com/maniangdieng/WikiPulse.git
 cd WikiPulse
-cp .env.example .env      # puis renseigner les vraies valeurs
-docker compose up -d
-./verify.sh
+make env                          # crée .env depuis .env.example, puis renseigner les vraies valeurs
+make up PROFILS=stockage          # démarre une couche (stockage, flux, calcul, orchestration, restitution)
+make ps                           # état des services
+make help                         # toutes les commandes
 ```
+
+Toute la plateforme (`make up PROFILS=tout`) demande environ 10 Go de RAM : elle tourne sur la VM
+Oracle Cloud. Sur un PC, on démarre seulement les couches utiles.
+
+Tests (dans un environnement virtuel Python) :
+
+```bash
+python -m venv .venv && source .venv/bin/activate   # Windows : .venv\Scripts\activate
+pip install -r requirements-dev.txt
+make test                         # ou : python -m pytest
+```
+
+Les noms partagés (services, chemins HDFS, topic, tables) sont fixés dans
+[docs/conventions.md](docs/conventions.md) et dans `common/config.py`.
 
 ## Contribuer
 

@@ -1,0 +1,110 @@
+# Conventions et contrats d'interface
+
+Ce document fixe **les noms et les formats partagés** entre les modules : ce qu'un membre produit
+et ce qu'un autre consomme. Les mêmes valeurs sont définies en Python dans
+[`common/config.py`](../common/config.py) : **importez-les, ne les recopiez pas**.
+
+Toute modification de ce document passe par une PR relue par les membres concernés.
+
+## 1. Temps
+
+- Tous les horodatages sont en **UTC** (conteneurs avec `TZ=UTC`, Spark avec
+  `spark.sql.session.timeZone=UTC`).
+- Les dates de partition s'écrivent `AAAA-MM-JJ` (ex. `date=2026-11-03`), les heures `HH` sur deux chiffres.
+
+## 2. Services et adresses internes
+
+Noms d'hôtes sur le réseau Docker `wikipulse_default` (= nom du service Compose).
+
+| Service | Hôte:port interne | Port local (127.0.0.1) | Rôle |
+|---|---|---|---|
+| `namenode` | `namenode:8020` (RPC), `:9870` (web) | 9870 | HDFS |
+| `datanode` | `datanode:9864` | – | HDFS |
+| `iceberg-rest` | `http://iceberg-rest:8181` | 8181 | Catalogue Iceberg |
+| `kafka` | `kafka:9092` | – | Broker (listener interne) |
+| `kafdrop` | `kafdrop:9000` | 9000 | Interface Kafka |
+| `producer` | – | – | Collecteur / producteur EventStreams |
+| `spark-master` | `spark://spark-master:7077`, `:8080` (web) | 8080 | Spark |
+| `spark-worker` | `:8081` (web) | 8081 | Spark |
+| `airflow-webserver` | `:8080` | 8085 | Airflow |
+| `postgres` | `postgres:5432` | – | Base d'Airflow |
+| `elasticsearch` | `http://elasticsearch:9200` | 9200 | Restitution |
+| `kibana` | `:5601` | 5601 | Tableau de bord |
+| `api` | `:8000` | 8000 | API FastAPI |
+| `caddy` | – | 80, 443 (publics, en production) | Reverse proxy |
+
+## 3. HDFS
+
+```
+/datalake/bronze/pageviews/date=AAAA-MM-JJ/pageviews-AAAAMMJJ-HH0000.gz   fichiers bruts (#11)
+/datalake/bronze/recentchange/date=AAAA-MM-JJ/heure=HH.jsonl.gz           flux brut (#42, #13)
+/datalake/warehouse/                                                        entrepôt Iceberg (#5)
+/checkpoints/<nom-du-job>/                                                  checkpoints streaming
+```
+
+- Facteur de réplication : 1 (profil léger, un seul DataNode).
+- `/datalake/bronze/recentchange` contient des **pseudonymes en clair** : accès restreint,
+  rétention 30 jours, jamais lu par un service exposé.
+
+## 4. Kafka
+
+| Élément | Valeur |
+|---|---|
+| Topic | `wiki.recentchange` |
+| Partitions / réplication | 3 / 1 |
+| Rétention | 24 h |
+| Clé | valeur du champ `wiki` (ex. `frwiki`), encodée en UTF-8 |
+| Valeur | JSON UTF-8, une ligne par événement |
+
+**Format de la valeur.** C'est l'événement EventStreams `recentchange` d'origine, **pseudonymisé
+par le producteur** (retour de l'enseignante, voir `docs/retour-cadrage.md`) :
+
+- le champ `user` est **supprimé** et remplacé par `user_hash` (voir §6) ;
+- les champs de texte libre qui peuvent contenir des noms d'utilisateurs ou des IP
+  (`comment`, `parsedcomment`, `log_params`, `log_action_comment`) sont **supprimés** ;
+- tous les autres champs restent inchangés (`meta.id`, `meta.dt`, `wiki`, `type`, `title`,
+  `namespace`, `bot`, `timestamp`, `length`, `revision`, `server_name`…).
+
+> À confirmer dans #13 : la liste des champs supprimés, après examen d'un échantillon réel du flux.
+
+## 5. Tables Iceberg
+
+Catalogue Spark : **`lake`** (type REST). Espaces de noms : `bronze`, `silver`, `gold`, `quarantine`.
+
+| Table | Contenu | Issue | Responsable |
+|---|---|---|---|
+| `lake.bronze.pageviews` | lignes brutes des fichiers horaires | #12 | @Yahyadrame |
+| `lake.bronze.recentchange` | événements bruts du flux (pseudonymes en clair) | #12 | @Yahyadrame |
+| `lake.silver.pageviews` | consultations typées, 7 wikis suivis | #15 | @Yahyadrame |
+| `lake.silver.recentchange` | événements nettoyés et pseudonymisés | #16, #14 | @Yahyadrame, @MameDiarra-D |
+| `lake.quarantine.pageviews` | rejets + `motif_rejet` | #15 | @Yahyadrame |
+| `lake.quarantine.recentchange` | rejets + `motif_rejet` | #16 | @Yahyadrame |
+| `lake.gold.fait_consultation` | table de faits | #17 | @Yahyadrame |
+| `lake.gold.dim_temps`, `dim_wiki`, `dim_page`, `dim_acces` | dimensions | #17 | @Yahyadrame |
+| `lake.gold.indicateurs_temps_reel` | agrégats fenêtrés du streaming | #22, #23 | @MameDiarra-D |
+
+Le schéma de colonnes de chaque table est défini dans `sql/` par son responsable, puis reporté ici.
+
+## 6. Pseudonymisation
+
+- Fonction : **HMAC-SHA256** avec la clé secrète `PSEUDO_SALT` (variable de `.env`) appliquée au
+  champ `user`, résultat en hexadécimal minuscule (64 caractères).
+- Une seule implémentation, dans `common/pseudonymize.py` (#16), utilisée par le producteur, le
+  streaming et le batch : le même utilisateur a donc le même `user_hash` partout.
+- HMAC plutôt qu'un simple `sha256(sel + user)` : c'est la construction standard pour un hachage
+  à clé secrète.
+- Terme unique dans tous les documents : **HMAC-SHA256**. La formule « SHA-256 + sel » encore
+  présente dans `CONTRIBUTING.md` §9 désigne cette même construction (sa mise à jour passe par
+  une modification du contrat, donc par l'approbation des 4 membres).
+
+## 7. Wikis suivis
+
+`frwiki`, `enwiki`, `eswiki`, `dewiki`, `arwiki`, `ptwiki`, `wowiki` (silver et gold).
+Bronze conserve **tous** les wikis ; le volume batch exigé est compté sur bronze.
+
+## 8. Elasticsearch
+
+- Index quotidiens : `wikipulse-<famille>-AAAA.MM.JJ`, lus via l'alias `wikipulse-<famille>`
+  (familles prévues : `temps-reel`, `croise`, `batch`).
+- Le mapping de chaque famille est défini dans `serving/` (#24).
+- Aucun index ne contient de `user_hash` : uniquement des comptages.

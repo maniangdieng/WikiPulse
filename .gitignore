@@ -47,3 +47,7 @@ Thumbs.db
 .claude/
 .cursor/
 .aider*
+
+# Outils Python
+.ruff_cache/
+.mypy_cache/

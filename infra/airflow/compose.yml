@@ -1,0 +1,8 @@
+# Airflow LocalExecutor + PostgreSQL (plafond 1,3 Go)
+# Responsable : @ashura-mane — issue #6
+# Profil(s) : orchestration   (ajouter aussi le profil « tout » à chaque service)
+#
+# Fichier à compléter dans l'issue. Copier le modèle de service de infra/README.md §3.
+# Tant qu'il ne contient aucun service, Compose l'ignore.
+
+services: {}
