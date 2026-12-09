@@ -22,7 +22,8 @@ Les membres de l'équipe le font lire à leur assistant en début de session. Il
   - tout tourne dans Docker Compose derrière Caddy (HTTPS, Let's Encrypt) sur Oracle Cloud
     Always Free (Ampere A1, **arm64**, 2 OCPU, 12 Go).
 - Wikipédias suivies en silver : `fr`, `en`, `es`, `de`, `ar`, `pt`, `wo`.
-- Référence : `docs/fiche-cadrage-G3-T3.pdf`.
+- Référence : `docs/fiche-cadrage-G3-T3-v2.pdf` (version corrigée après le retour de l'enseignante,
+  résumé dans `docs/retour-cadrage.md`). La v1 est conservée pour l'historique.
 
 ## Arborescence imposée par le sujet (ne pas la modifier)
 
@@ -55,7 +56,9 @@ tests/            tests unitaires PySpark et contrôles qualité
    `.env.example`.
 4. **Aucun fichier de données** dans Git (`.gz`, `.parquet`, gros `.json`, checkpoints, logs).
 5. **Données personnelles** : le champ `user` d'EventStreams est haché en SHA-256 avec le sel
-   `PSEUDO_SALT` dès la zone silver. N'écris jamais de code qui expose un pseudonyme ou une IP
+   `PSEUDO_SALT` **dès le producteur**, avant l'envoi dans Kafka (module partagé
+   `common/pseudonymize.py`). Le flux brut n'existe que dans l'archive bronze écrite par le
+   producteur ou le collecteur (accès restreint, rétention 30 jours). N'écris jamais de code qui expose un pseudonyme ou une IP
    au-delà de la zone bronze, ni dans les logs, ni dans Elasticsearch, ni dans le tableau de bord.
 6. **Reste dans le périmètre de l'issue** en cours. Ne modifie pas le code d'un autre module sans
    le signaler explicitement au membre qui t'utilise.
@@ -63,8 +66,9 @@ tests/            tests unitaires PySpark et contrôles qualité
 ## Contraintes techniques
 
 - **Profil léger** : chaque service Docker a un `mem_limit` ; budget total < 11 Go
-  (HDFS ~1,5 Go, Kafka + Kafdrop ~1,5 Go, Spark ~3 Go avec exécuteur 2 Go, Airflow LocalExecutor
-  + PostgreSQL ~1,5 Go, catalogue REST ~0,5 Go, Elasticsearch ~1,5 Go, Kibana ~1 Go, Caddy).
+  (plafonds `mem_limit` : HDFS 1,4 Go, Kafka + Kafdrop 1,3 Go, Spark 3 Go — exécuteur streaming 1 Go +
+  batch 2 Go —, Airflow + PostgreSQL 1,3 Go, catalogue REST 0,4 Go, Elasticsearch 1,5 Go (tas 1 Go),
+  Kibana 1 Go, Caddy + producteur + API 0,3 Go ; total 10,2 Go, à vérifier avec `docker stats`).
 - **arm64** : n'utilise que des images disponibles en `linux/arm64`. Pas de tag `latest`.
 - `restart: unless-stopped` sur chaque service ; aucun port d'administration exposé sur Internet,
   seul Caddy publie 80/443.

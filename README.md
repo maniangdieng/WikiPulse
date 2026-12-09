@@ -23,7 +23,8 @@ EventStreams (SSE) ─► producteur Kafka ─► wiki.recentchange ─► Spark
 ```
 
 Tout tourne dans Docker Compose, derrière un seul point d'entrée HTTPS (Caddy). Détails :
-[`docs/fiche-cadrage-G3-T3.pdf`](docs/fiche-cadrage-G3-T3.pdf).
+[`docs/fiche-cadrage-G3-T3-v2.pdf`](docs/fiche-cadrage-G3-T3-v2.pdf) (corrigée après le retour de
+l'enseignante : [`docs/retour-cadrage.md`](docs/retour-cadrage.md)).
 
 ## Démarrage
 
