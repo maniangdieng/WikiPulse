@@ -9,13 +9,24 @@
 
 name: wikipulse
 
+# project_directory: . → les chemins relatifs des fichiers inclus (env_file, volumes ./infra/…)
+# sont résolus depuis la racine du dépôt, et non depuis infra/<service>/.
 include:
-  - infra/hadoop/compose.yml        # HDFS NameNode + DataNode            — #3  @maniangdieng
-  - infra/kafka/compose.yml         # Kafka KRaft + Kafdrop                — #4  @ashura-mane
-  - infra/spark/compose.yml         # Spark master + worker                — #5  @Yahyadrame
-  - infra/iceberg-rest/compose.yml  # Catalogue Iceberg REST               — #5  @Yahyadrame
-  - infra/airflow/compose.yml       # Airflow LocalExecutor + PostgreSQL   — #6  @ashura-mane
-  - infra/elastic/compose.yml       # Elasticsearch + Kibana               — #7  @MameDiarra-D
-  - infra/producer/compose.yml      # Collecteur / producteur EventStreams — #42 #13 @ashura-mane
-  - infra/api/compose.yml           # API FastAPI (bonus)                  — #29 @MameDiarra-D
-  - infra/caddy/compose.yml         # Reverse proxy HTTPS                  — #31 @maniangdieng
+  - path: infra/hadoop/compose.yml        # HDFS NameNode + DataNode            — #3  @maniangdieng
+    project_directory: .
+  - path: infra/kafka/compose.yml         # Kafka KRaft + Kafdrop                — #4  @ashura-mane
+    project_directory: .
+  - path: infra/spark/compose.yml         # Spark master + worker                — #5  @Yahyadrame
+    project_directory: .
+  - path: infra/iceberg-rest/compose.yml  # Catalogue Iceberg REST               — #5  @Yahyadrame
+    project_directory: .
+  - path: infra/airflow/compose.yml       # Airflow LocalExecutor + PostgreSQL   — #6  @ashura-mane
+    project_directory: .
+  - path: infra/elastic/compose.yml       # Elasticsearch + Kibana               — #7  @MameDiarra-D
+    project_directory: .
+  - path: infra/producer/compose.yml      # Collecteur / producteur EventStreams — #42 #13 @ashura-mane
+    project_directory: .
+  - path: infra/api/compose.yml           # API FastAPI (bonus)                  — #29 @MameDiarra-D
+    project_directory: .
+  - path: infra/caddy/compose.yml         # Reverse proxy HTTPS                  — #31 @maniangdieng
+    project_directory: .

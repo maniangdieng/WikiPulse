@@ -93,6 +93,9 @@ Le schéma de colonnes de chaque table est défini dans `sql/` par son responsab
   streaming et le batch : le même utilisateur a donc le même `user_hash` partout.
 - HMAC plutôt qu'un simple `sha256(sel + user)` : c'est la construction standard pour un hachage
   à clé secrète.
+- Terme unique dans tous les documents : **HMAC-SHA256**. La formule « SHA-256 + sel » encore
+  présente dans `CONTRIBUTING.md` §9 désigne cette même construction (sa mise à jour passe par
+  une modification du contrat, donc par l'approbation des 4 membres).
 
 ## 7. Wikis suivis
 

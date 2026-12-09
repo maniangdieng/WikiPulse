@@ -14,6 +14,20 @@ from datetime import date
 # --- Wikis suivis (silver et gold) -------------------------------------------------------------
 WIKIS_SUIVIS: tuple[str, ...] = ("frwiki", "enwiki", "eswiki", "dewiki", "arwiki", "ptwiki", "wowiki")
 
+
+
+def wiki_depuis_code_pageviews(code: str) -> str | None:
+    """Nom du wiki (ex. frwiki) à partir du code de domaine des fichiers Pageviews.
+
+    Les fichiers Pageviews utilisent `fr` (Wikipédia bureau) et `fr.m` (Wikipédia mobile) ;
+    les autres projets (`fr.b` Wikilivres, `fr.m.d` Wiktionnaire…) renvoient None.
+    """
+    parties = code.strip().lower().split(".")
+    if not parties[0] or parties[1:] not in ([], ["m"]):
+        return None
+    return f"{parties[0]}wiki"
+
+
 # --- Zones du lakehouse ------------------------------------------------------------------------
 ZONES: tuple[str, ...] = ("bronze", "silver", "gold", "quarantine")
 
@@ -40,7 +54,9 @@ class Config:
     iceberg_catalog: str = field(default_factory=lambda: _env("ICEBERG_CATALOG", "lake"))
     iceberg_rest_uri: str = field(default_factory=lambda: _env("ICEBERG_REST_URI", "http://iceberg-rest:8181"))
     iceberg_warehouse: str = field(
-        default_factory=lambda: _env("ICEBERG_WAREHOUSE", "hdfs://namenode:8020/datalake/warehouse")
+        default_factory=lambda: _env(
+            "ICEBERG_WAREHOUSE", f"{_env('HDFS_URL', 'hdfs://namenode:8020').rstrip('/')}/datalake/warehouse"
+        )
     )
     spark_master: str = field(default_factory=lambda: _env("SPARK_MASTER", "spark://spark-master:7077"))
     elasticsearch_url: str = field(default_factory=lambda: _env("ELASTICSEARCH_URL", "http://elasticsearch:9200"))

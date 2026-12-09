@@ -11,11 +11,18 @@ Les versions sont figées ici et doivent correspondre à l'image Spark (infra/sp
 
 from __future__ import annotations
 
+import os
+
 from common.config import Config, charger_config
 
 SPARK_VERSION = "4.1.4"
 ICEBERG_VERSION = "1.12.0"
 ICEBERG_RUNTIME = f"org.apache.iceberg:iceberg-spark-runtime-4.1_2.13:{ICEBERG_VERSION}"
+
+
+def telecharger_jars() -> bool:
+    """Vrai si SPARK_TELECHARGER_JARS demande le téléchargement des jars Iceberg."""
+    return os.environ.get("SPARK_TELECHARGER_JARS", "").strip().lower() in {"1", "true", "oui"}
 
 
 def options_iceberg(cfg: Config) -> dict[str, str]:
@@ -43,8 +50,9 @@ def creer_spark(
 
     - iceberg=False : session simple, sans catalogue (tests unitaires, essais locaux).
     - master : par défaut celui de la configuration (cluster Docker) ; "local[*]" pour un essai.
-    - Les jars Iceberg sont fournis par l'image Spark ; à défaut, ils sont téléchargés via
-      spark.jars.packages au premier lancement.
+    - Les jars Iceberg sont fournis par l'image Spark. Hors de cette image (essai local avec
+      Iceberg), définir SPARK_TELECHARGER_JARS=1 pour les télécharger via spark.jars.packages
+      (nécessite Internet) ; sinon aucun téléchargement n'est tenté.
     """
     from pyspark.sql import SparkSession  # import tardif : common reste utilisable sans pyspark
 
@@ -55,7 +63,8 @@ def creer_spark(
         .config("spark.sql.session.timeZone", "UTC")
     )
     if iceberg:
-        builder = builder.config("spark.jars.packages", ICEBERG_RUNTIME)
+        if telecharger_jars():
+            builder = builder.config("spark.jars.packages", ICEBERG_RUNTIME)
         for cle, valeur in options_iceberg(cfg).items():
             builder = builder.config(cle, valeur)
     return builder.getOrCreate()

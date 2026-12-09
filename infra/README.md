@@ -12,6 +12,10 @@ infra/<service>/…            configuration du service (fichiers montés en lec
 .env                         vraies valeurs (jamais dans Git) — copié depuis .env.example
 ```
 
+Les chemins relatifs d'un `infra/<service>/compose.yml` (`env_file`, volumes `./…`) partent de
+la **racine du dépôt** : `docker-compose.yml` inclut chaque fichier avec `project_directory: .`.
+Écrire donc `./infra/<service>/conf`, et non `./conf`.
+
 Pour **ajouter** un service : on complète son fichier `infra/<service>/compose.yml` (déjà
 référencé dans `docker-compose.yml`). Pour un service qui n'existe pas encore dans la liste,
 on crée le fichier **et** on ajoute une ligne `include` dans la même PR.
@@ -85,9 +89,12 @@ volumes:
    seul Caddy publie 80 et 443 ; les autres services n'ont plus de section `ports`.
 4. **arm64 obligatoire** : vérifier sur Docker Hub (onglet *Tags*, colonne *OS/ARCH*) que la
    version choisie existe en `linux/arm64`, sinon elle ne démarrera pas sur la VM Oracle.
-5. **Secrets** : uniquement via `.env` ; ajouter chaque nouvelle variable dans `.env.example`
+5. **Healthcheck** : la commande doit exister dans l'image (`curl` est absent de plusieurs images
+   officielles). Vérifier avec `docker run --rm --entrypoint sh <image> -c 'command -v curl wget nc'`
+   et adapter la commande (`wget -qO- …`, `nc -z localhost <port>`, outil propre au service).
+6. **Secrets** : uniquement via `.env` ; ajouter chaque nouvelle variable dans `.env.example`
    avec une valeur factice, dans la même PR.
-6. **Mesurer** : chaque PR qui ajoute un service indique la mémoire observée avec
+7. **Mesurer** : chaque PR qui ajoute un service indique la mémoire observée avec
    `docker stats --no-stream`.
 
 ## 5. Docker sur un PC Windows (WSL)

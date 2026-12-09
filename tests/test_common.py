@@ -4,11 +4,12 @@ from datetime import date
 
 import pytest
 
-from common.config import WIKIS_SUIVIS, charger_config, sel_pseudonymisation
-from common.spark import options_iceberg
+from common.config import WIKIS_SUIVIS, charger_config, sel_pseudonymisation, wiki_depuis_code_pageviews
+from common.spark import options_iceberg, telecharger_jars
 
 
-def test_chemin_bronze_partitionne_par_date():
+def test_chemin_bronze_partitionne_par_date(monkeypatch):
+    monkeypatch.delenv("DATALAKE_ROOT", raising=False)
     cfg = charger_config()
     assert cfg.chemin_bronze("pageviews", date(2026, 11, 3)) == "/datalake/bronze/pageviews/date=2026-11-03"
 
@@ -47,6 +48,26 @@ def test_options_iceberg_catalogue_rest():
     opts = options_iceberg(charger_config())
     assert opts["spark.sql.catalog.lake.type"] == "rest"
     assert opts["spark.sql.session.timeZone"] == "UTC"
+
+
+@pytest.mark.parametrize(
+    ("code", "attendu"),
+    [("fr", "frwiki"), ("fr.m", "frwiki"), ("WO", "wowiki"), ("fr.b", None), ("fr.m.d", None), ("", None)],
+)
+def test_wiki_depuis_code_pageviews(code, attendu):
+    assert wiki_depuis_code_pageviews(code) == attendu
+
+
+def test_entrepot_iceberg_derive_de_hdfs(monkeypatch):
+    monkeypatch.delenv("ICEBERG_WAREHOUSE", raising=False)
+    monkeypatch.setenv("HDFS_URL", "hdfs://autre:9000/")
+    assert charger_config().iceberg_warehouse == "hdfs://autre:9000/datalake/warehouse"
+
+
+@pytest.mark.parametrize(("valeur", "attendu"), [("", False), ("0", False), ("1", True), ("true", True)])
+def test_telechargement_jars_sur_demande(monkeypatch, valeur, attendu):
+    monkeypatch.setenv("SPARK_TELECHARGER_JARS", valeur)
+    assert telecharger_jars() is attendu
 
 
 @pytest.mark.spark

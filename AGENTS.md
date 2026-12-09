@@ -55,7 +55,7 @@ tests/            tests unitaires PySpark et contrôles qualité
    vont dans `.env` (ignoré) ; ajoute le nom de la variable avec une valeur factice dans
    `.env.example`.
 4. **Aucun fichier de données** dans Git (`.gz`, `.parquet`, gros `.json`, checkpoints, logs).
-5. **Données personnelles** : le champ `user` d'EventStreams est haché en SHA-256 avec le sel
+5. **Données personnelles** : le champ `user` d'EventStreams est pseudonymisé en HMAC-SHA256 avec la clé
    `PSEUDO_SALT` **dès le producteur**, avant l'envoi dans Kafka (module partagé
    `common/pseudonymize.py`). Le flux brut n'existe que dans l'archive bronze écrite par le
    producteur ou le collecteur (accès restreint, rétention 30 jours). N'écris jamais de code qui expose un pseudonyme ou une IP
