@@ -4,7 +4,8 @@ Ce document est **le contrat de travail de l'équipe**. Chaque membre le lit en 
 sa première contribution et s'engage à le respecter. Il s'applique à tout le monde, y compris
 au responsable de l'intégration, et à tout code produit avec l'aide d'un outil d'IA.
 
-> Référence fonctionnelle : [`docs/fiche-cadrage-G3-T3.pdf`](docs/fiche-cadrage-G3-T3.pdf).
+> Référence fonctionnelle : [`docs/fiche-cadrage-G3-T3-v2.pdf`](docs/fiche-cadrage-G3-T3-v2.pdf)
+> (corrigée après le retour de l'enseignante, voir [`docs/retour-cadrage.md`](docs/retour-cadrage.md)).
 > En cas de doute sur *quoi* faire, la fiche de cadrage et le sujet font foi ; en cas de doute
 > sur *comment* le faire, ce contrat fait foi.
 
@@ -44,6 +45,13 @@ il tranche les priorités quand il y a désaccord.
 3. Il crée une branche, code, ouvre une PR liée à l'issue.
 4. Un autre membre fait la review.
 5. Après approbation, l'auteur fusionne : l'issue se ferme automatiquement grâce à `Closes #n`.
+
+### Conservation de l'historique
+
+**On ne supprime jamais une issue, une PR ou un commentaire** : c'est la preuve de notre travail
+pour l'enseignante (rubrique R13). Une issue abandonnée ou en double est **fermée** avec le motif
+*Close as not planned* et un commentaire qui explique pourquoi. Une PR abandonnée est fermée sans
+fusion, avec un commentaire.
 
 ### Labels
 
@@ -199,7 +207,8 @@ Il est encadré ainsi :
   changez le secret. Ne tentez pas seul de réécrire l'historique de `main`.
 - **Aucun fichier de données** dans Git (`.gz`, `.parquet`, `.json` volumineux, exports
   Elasticsearch…). Les données se téléchargent par script.
-- Pseudonymisation : le champ `user` du flux est haché (SHA-256 + sel) **dès la zone silver**.
+- Pseudonymisation : le champ `user` du flux est haché (SHA-256 + sel) **dès le producteur**,
+  avant Kafka ; le brut n'existe que dans l'archive bronze.
   La zone bronze n'est jamais exposée. Le tableau de bord n'affiche que des comptages.
 
 ---

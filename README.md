@@ -23,7 +23,8 @@ EventStreams (SSE) ─► producteur Kafka ─► wiki.recentchange ─► Spark
 ```
 
 Tout tourne dans Docker Compose, derrière un seul point d'entrée HTTPS (Caddy). Détails :
-[`docs/fiche-cadrage-G3-T3.pdf`](docs/fiche-cadrage-G3-T3.pdf).
+[`docs/fiche-cadrage-G3-T3-v2.pdf`](docs/fiche-cadrage-G3-T3-v2.pdf) (corrigée après le retour de
+l'enseignante : [`docs/retour-cadrage.md`](docs/retour-cadrage.md)).
 
 ## Démarrage local
 
@@ -57,6 +58,8 @@ Les noms partagés (services, chemins HDFS, topic, tables) sont fixés dans
 
 Lire **[CONTRIBUTING.md](CONTRIBUTING.md)** (contrat d'équipe : Scrum, branches, PR, reviews,
 règles sur l'IA) avant toute contribution. Les assistants de code suivent [AGENTS.md](AGENTS.md).
+La méthodologie de travail de l'équipe (Scrum, reviews, traçabilité) est décrite dans
+[docs/methodologie.md](docs/methodologie.md).
 
 ## Équipe
 
