@@ -89,6 +89,8 @@ volumes:
    seul Caddy publie 80 et 443 ; les autres services n'ont plus de section `ports`.
 4. **arm64 obligatoire** : vérifier sur Docker Hub (onglet *Tags*, colonne *OS/ARCH*) que la
    version choisie existe en `linux/arm64`, sinon elle ne démarrera pas sur la VM Oracle.
+   Si aucune image officielle n'existe en arm64 (cas de `apache/hadoop`), construire l'image dans
+   `infra/<service>/Dockerfile` à partir d'une base multi-architecture, comme `infra/hadoop/`.
 5. **Healthcheck** : la commande doit exister dans l'image (`curl` est absent de plusieurs images
    officielles). Vérifier avec `docker run --rm --entrypoint sh <image> -c 'command -v curl wget nc'`
    et adapter la commande (`wget -qO- …`, `nc -z localhost <port>`, outil propre au service).
