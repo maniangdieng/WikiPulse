@@ -243,7 +243,7 @@ par PR et doit être approuvée par **tous** les membres.
 
 | Membre | Lu et accepté (date) |
 |---|---|
-| Maniang DIENG | |
+| Maniang DIENG | 11/12/2026 |
 | Awa Yombé MANE | 07/12/2026 |
 | Yaya DRAME | |
 | Mame Diarra DRAME | |
