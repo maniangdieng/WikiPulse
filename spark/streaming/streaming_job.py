@@ -6,30 +6,33 @@ des indicateurs sur des fenêtres temporelles.
 Indicateur 1 : nombre de modifications par minute et par wiki
 (fenêtre fixe d'une minute).
 """
-import os
 
-from pyspark.sql import SparkSession, functions as F, types as T
+from pyspark.sql import SparkSession
+from pyspark.sql import functions as F
+from pyspark.sql import types as T
 
-KAFKA_BOOTSTRAP = os.environ.get("KAFKA_BOOTSTRAP", "kafka:9092")
-TOPIC = "wiki.recentchange"
-CHECKPOINT_DIR = os.environ.get("CHECKPOINT_DIR", "checkpoints")
+from common.config import TOPIC_RECENTCHANGE, charger_config
+
+cfg = charger_config()
 
 # Champs de l'événement recentchange utilisés par les indicateurs.
-SCHEMA = T.StructType([
-    T.StructField("type", T.StringType()),
-    T.StructField("title", T.StringType()),
-    T.StructField("wiki", T.StringType()),
-    T.StructField("bot", T.BooleanType()),
-    T.StructField("timestamp", T.LongType()),  # secondes Unix
-])
+SCHEMA = T.StructType(
+    [
+        T.StructField("type", T.StringType()),
+        T.StructField("title", T.StringType()),
+        T.StructField("wiki", T.StringType()),
+        T.StructField("bot", T.BooleanType()),
+        T.StructField("timestamp", T.LongType()),  # secondes Unix
+    ]
+)
 
 
 def lire_evenements(spark):
     """Lit Kafka et renvoie les modifications d'articles (edit, new)."""
     brut = (
         spark.readStream.format("kafka")
-        .option("kafka.bootstrap.servers", KAFKA_BOOTSTRAP)
-        .option("subscribe", TOPIC)
+        .option("kafka.bootstrap.servers", cfg.kafka_bootstrap)
+        .option("subscribe", TOPIC_RECENTCHANGE)
         .option("startingOffsets", "latest")
         .load()
     )
@@ -38,7 +41,7 @@ def lire_evenements(spark):
         .select("e.*")
         .filter(F.col("type").isin("edit", "new"))
         # event time : l'heure de la modification sur le wiki, pas celle de Spark
-        .withColumn("event_time", F.col("timestamp").cast("timestamp"))
+        .withColumn("event_time", F.timestamp_seconds("timestamp"))
         # on attend les événements en retard jusqu'à 10 minutes
         .withWatermark("event_time", "10 minutes")
     )
@@ -46,21 +49,32 @@ def lire_evenements(spark):
 
 def modifications_par_minute(evenements):
     """Indicateur 1 : modifications par minute et par wiki (fenêtre fixe)."""
-    return evenements.groupBy(F.window("event_time", "1 minute"), "wiki").count()
+    return (
+        evenements.groupBy(F.window("event_time", "1 minute"), "wiki")
+        .count()
+        .withColumnRenamed("count", "nb_modifications")
+    )
 
 
 def main():
-    spark = SparkSession.builder.appName("wikipulse-streaming").getOrCreate()
+    spark = (
+        SparkSession.builder.appName("wikipulse-streaming")
+        .config("spark.sql.session.timeZone", "UTC")
+        .getOrCreate()
+    )
     spark.sparkContext.setLogLevel("WARN")
 
     evenements = lire_evenements(spark)
     ind1 = modifications_par_minute(evenements)
 
+    # Le checkpoint est sur HDFS : on peut redémarrer le job sans perte ni doublon
+    checkpoint = cfg.uri_hdfs(cfg.chemin_checkpoint("streaming_ind1"))
+
     requete = (
         ind1.writeStream.outputMode("update")
         .format("console")
         .option("truncate", "false")
-        .option("checkpointLocation", f"{CHECKPOINT_DIR}/ind1")
+        .option("checkpointLocation", checkpoint)
         .start()
     )
     requete.awaitTermination()
