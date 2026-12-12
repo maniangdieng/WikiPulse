@@ -7,6 +7,7 @@ from spark.streaming.streaming_job import modifications_par_page, part_bots_huma
 T0 = datetime(2026, 12, 10, 12, 0, 5)
 
 
+@pytest.mark.spark
 def test_part_bots_humains(spark):
     # un robot, un humain, un événement sans champ bot (compté comme humain)
     df = spark.createDataFrame(
@@ -16,11 +17,13 @@ def test_part_bots_humains(spark):
 
     ligne = part_bots_humains(df).collect()[0]
 
+    assert ligne["nb_total"] == 3
     assert ligne["nb_bots"] == 1
     assert ligne["nb_humains"] == 2
     assert ligne["part_bots"] == pytest.approx(0.3333, abs=0.001)
 
 
+@pytest.mark.spark
 def test_une_modification_apparait_dans_15_fenetres(spark):
     df = spark.createDataFrame(
         [("frwiki", "Paris", 0, T0)],
@@ -30,6 +33,7 @@ def test_une_modification_apparait_dans_15_fenetres(spark):
     assert modifications_par_page(df).count() == 15
 
 
+@pytest.mark.spark
 def test_pages_hors_articles_ou_hors_wikis_suivis_ignorees(spark):
     df = spark.createDataFrame(
         [
