@@ -13,8 +13,6 @@ from pyspark.sql import types as T
 
 from common.config import TOPIC_RECENTCHANGE, charger_config
 
-cfg = charger_config()
-
 # Champs de l'événement recentchange utilisés par les indicateurs.
 SCHEMA = T.StructType(
     [
@@ -27,8 +25,8 @@ SCHEMA = T.StructType(
 )
 
 
-def lire_evenements(spark):
-    """Lit Kafka et renvoie les modifications d'articles (edit, new)."""
+def lire_evenements(spark, cfg):
+    """Lit le topic Kafka et renvoie les modifications de pages (edit, new)."""
     brut = (
         spark.readStream.format("kafka")
         .option("kafka.bootstrap.servers", cfg.kafka_bootstrap)
@@ -36,6 +34,11 @@ def lire_evenements(spark):
         .option("startingOffsets", "latest")
         .load()
     )
+    return parser_evenements(brut)
+
+
+def parser_evenements(brut):
+    """Transforme les messages Kafka (colonne `value`) en modifications de pages."""
     return (
         brut.select(F.from_json(F.col("value").cast("string"), SCHEMA).alias("e"))
         .select("e.*")
@@ -57,6 +60,7 @@ def modifications_par_minute(evenements):
 
 
 def main():
+    cfg = charger_config()
     spark = (
         SparkSession.builder.appName("wikipulse-streaming")
         .config("spark.sql.session.timeZone", "UTC")
@@ -64,7 +68,7 @@ def main():
     )
     spark.sparkContext.setLogLevel("WARN")
 
-    evenements = lire_evenements(spark)
+    evenements = lire_evenements(spark, cfg)
     ind1 = modifications_par_minute(evenements)
 
     # Le checkpoint est sur HDFS : on peut redémarrer le job sans perte ni doublon
