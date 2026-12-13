@@ -13,9 +13,8 @@ ADD --chmod=644 --checksum=sha256:bd20267b0555766ae84697dd888f074ca326d8e2ec3c00
     https://repo1.maven.org/maven2/org/apache/hadoop/hadoop-client-runtime/3.4.3/hadoop-client-runtime-3.4.3.jar /extra/
 
 # Dossier de la base SQLite, à l'utilisateur de l'image : le volume nommé reprend ses droits.
-USER root
 RUN mkdir -p /data && chown iceberg:iceberg /data
 USER iceberg
 
 # « java -jar » ignore le classpath : on lance la classe principale avec les jars ajoutés.
-CMD ["java", "-Xms64m", "-Xmx256m", "-cp", "iceberg-rest-adapter.jar:/extra/*", "org.apache.iceberg.rest.RESTCatalogServer"]
+CMD ["java", "-Xms64m", "-Xmx256m", "-cp", "iceberg-rest-adapter.jar:/extra/*:/etc/hadoop/conf", "org.apache.iceberg.rest.RESTCatalogServer"]
