@@ -110,4 +110,6 @@ depuis le dossier du dépôt (`cd /mnt/c/Users/<vous>/…/WikiPulse`).
   Laissez au moins 2 à 3 Go à Windows. Après modification : `wsl --shutdown`.
 - Elasticsearch exige `vm.max_map_count ≥ 262144` :
   `sudo sysctl -w vm.max_map_count=262144` (à refaire après chaque redémarrage de WSL).
+  Sur la VM Oracle (Linux), le rendre permanent :
+  `echo 'vm.max_map_count=262144' | sudo tee /etc/sysctl.d/99-elasticsearch.conf && sudo sysctl --system`
 - Les fins de ligne sont forcées en LF par `.gitattributes` : ne pas désactiver ce réglage.

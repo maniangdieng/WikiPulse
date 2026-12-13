@@ -5,4 +5,94 @@
 # Fichier à compléter dans l'issue. Copier le modèle de service de infra/README.md §3.
 # Tant qu'il ne contient aucun service, Compose l'ignore.
 
-services: {}
+# Elasticsearch 8 (tas 1 Go, plafond 1,5 Go) + Kibana (plafond 1 Go)
+# Responsable : @MameDiarra-D — issue #7
+# Profil(s) : restitution   (+ « tout »)
+#
+# Prérequis hôte : vm.max_map_count >= 262144 (voir infra/README.md §5).
+# Sécurité activée : l'utilisateur « elastic » (ELASTIC_PASSWORD) administre, Kibana se
+# connecte avec « kibana_system » (KIBANA_SYSTEM_PASSWORD). Le compte correcteur en lecture
+# seule sera créé dans #28.
+
+services:
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.15.3
+    container_name: wikipulse-elasticsearch
+    profiles: [restitution, tout]
+    restart: unless-stopped
+    mem_limit: 1536m                  # plafond du conteneur (tas JVM : 1 Go)
+    environment:
+      TZ: UTC
+      discovery.type: single-node
+      xpack.security.enabled: "true"
+      xpack.security.http.ssl.enabled: "false"   # HTTPS sera assuré par Caddy (#31)
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD}
+      ES_JAVA_OPTS: -Xms1g -Xmx1g
+    volumes:
+      - elasticsearch-data:/usr/share/elasticsearch/data
+    ports:
+      - "127.0.0.1:9200:9200"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -u elastic:$$ELASTIC_PASSWORD 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s' || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  # Tâche unique : fixe le mot de passe de kibana_system puis s'arrête.
+  # Exception aux règles du README (restart « no », pas de healthcheck) : ce n'est pas un service.
+  elasticsearch-setup:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.15.3
+    container_name: wikipulse-elasticsearch-setup
+    profiles: [restitution, tout]
+    restart: "no"
+    mem_limit: 128m
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    environment:
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD}
+      KIBANA_SYSTEM_PASSWORD: ${KIBANA_SYSTEM_PASSWORD}
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        curl -fsS -X POST -u "elastic:$$ELASTIC_PASSWORD" \
+          -H 'Content-Type: application/json' \
+          http://elasticsearch:9200/_security/user/kibana_system/_password \
+          -d "{\"password\":\"$$KIBANA_SYSTEM_PASSWORD\"}"
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.15.3
+    container_name: wikipulse-kibana
+    profiles: [restitution, tout]
+    restart: unless-stopped
+    mem_limit: 1g                     # plafond Kibana (retour de l'enseignante)
+    depends_on:
+      elasticsearch-setup:
+        condition: service_completed_successfully
+    environment:
+      TZ: UTC
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+      ELASTICSEARCH_USERNAME: kibana_system
+      ELASTICSEARCH_PASSWORD: ${KIBANA_SYSTEM_PASSWORD}
+      XPACK_SECURITY_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY}
+      XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY}
+      XPACK_REPORTING_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY}
+      NODE_OPTIONS: --max-old-space-size=700
+    ports:
+      - "127.0.0.1:5601:5601"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s -I http://localhost:5601 | grep -q 'HTTP/1.1 302 Found' || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 90s
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+volumes:
+  elasticsearch-data:
