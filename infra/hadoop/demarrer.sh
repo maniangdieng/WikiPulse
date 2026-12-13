@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# Démarrage d'un rôle HDFS : demarrer.sh namenode | datanode
+# Démarrage d'un rôle HDFS : demarrer.sh namenode | datanode | init
 set -euo pipefail
 
-role="${1:?usage : demarrer.sh namenode|datanode}"
+role="${1:?usage : demarrer.sh namenode|datanode|init}"
 
 # Utilisateur propriétaire des données du lac (docs/conventions.md §3)
 proprietaire="${HDFS_PROPRIETAIRE:-wikipulse}"
 
 initialiser_arborescence() {
-  # Attend que le NameNode réponde et sorte du mode sans échec (le port RPC n'est pas encore
-  # ouvert quand cette fonction démarre), puis crée les zones (idempotent : -mkdir -p).
+  # Service hdfs-init : attend que le NameNode réponde et sorte du mode sans échec, puis crée
+  # les zones (idempotent : -mkdir -p). Le conteneur s'arrête ensuite avec le code 0 : les
+  # services qui écrivent dans HDFS en dépendent (condition: service_completed_successfully).
   local essai
   for essai in $(seq 60); do
     hdfs dfsadmin -safemode wait >/dev/null 2>&1 && break
@@ -24,7 +25,11 @@ initialiser_arborescence() {
     /datalake/silver /datalake/gold /datalake/quarantine /datalake/warehouse \
     /checkpoints /tmp
   hdfs dfs -chmod 1777 /tmp
-  hdfs dfs -chown -R "$proprietaire:$proprietaire" /datalake /checkpoints
+  # chown non récursif : relancé à chaque démarrage, il ne doit pas parcourir tout le lac.
+  # Les sous-dossiers créés ensuite par les jobs appartiennent déjà à $proprietaire.
+  hdfs dfs -chown "$proprietaire:$proprietaire" /datalake /checkpoints \
+    /datalake/bronze /datalake/bronze/pageviews /datalake/bronze/recentchange \
+    /datalake/silver /datalake/gold /datalake/quarantine /datalake/warehouse
   hdfs dfs -chmod 755 /datalake /checkpoints
   # Flux brut avec pseudonymes en clair : réservé au propriétaire (CONTRIBUTING.md §9)
   hdfs dfs -chmod 700 /datalake/bronze/recentchange
@@ -37,11 +42,13 @@ case "$role" in
       echo "[demarrer] premier lancement : formatage du NameNode"
       hdfs namenode -format -nonInteractive -clusterId wikipulse
     fi
-    initialiser_arborescence &
     exec hdfs namenode
     ;;
   datanode)
     exec hdfs datanode
+    ;;
+  init)
+    initialiser_arborescence
     ;;
   *)
     exec "$@"

@@ -29,6 +29,8 @@ jobs:
         run: |
           cp .env.example .env
           COMPOSE_PROFILES=stockage docker compose up -d --build --wait --wait-timeout 300 namenode datanode
+          # hdfs-init s'arrête une fois les zones créées : verifier.sh attend sa fin
+          COMPOSE_PROFILES=stockage docker compose up -d hdfs-init
 
       - name: Critères d'acceptation de #3
         run: ./infra/hadoop/verifier.sh
