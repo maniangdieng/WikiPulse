@@ -118,6 +118,7 @@ Bronze conserve **tous** les wikis ; le volume batch exigé est compté sur bron
   (familles prévues : `temps-reel`, `croise`, `batch`).
 - Le mapping de chaque famille est défini dans `serving/` (#24).
 - Aucun index ne contient de `user_hash` : uniquement des comptages.
+
 ## Streaming (spark/streaming/streaming_job.py)
 
 - `spark.sql.shuffle.partitions` = 8, figé par le checkpoint (pour le changer : supprimer `/checkpoints/streaming_*`).
