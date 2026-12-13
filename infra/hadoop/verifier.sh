@@ -7,6 +7,9 @@ utilisateur="${HADOOP_USER_NAME:-wikipulse}"
 fichier="/tmp/verification-hdfs-$$.txt"
 contenu="wikipulse $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
+# hdfs-init appartient au profil stockage : sans profil, docker compose ne le voit pas
+export COMPOSE_PROFILES="${COMPOSE_PROFILES:-stockage}"
+
 dc() { docker compose exec -T -e HADOOP_USER_NAME="$utilisateur" "$@"; }
 
 echo "1. Zones du lac (créées par le service hdfs-init)"
