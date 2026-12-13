@@ -1,8 +1,67 @@
-# Spark 4.1.4 : master + worker (plafond 3 Go : exécuteur streaming 1 Go + batch 2 Go)
+# Spark 4.1.4 : master + worker (plafond 3 Go : master 0,5 Go + worker 2,5 Go)
 # Responsable : @Yahyadrame — issue #5
-# Profil(s) : calcul   (ajouter aussi le profil « tout » à chaque service)
+# Profil : calcul (+ tout). HDFS et le catalogue sont dans le profil stockage :
+#   make up PROFILS=stockage,calcul
 #
-# Fichier à compléter dans l'issue. Copier le modèle de service de infra/README.md §3.
-# Tant qu'il ne contient aucun service, Compose l'ignore.
+# Lancer les jobs depuis le worker (le master n'a pas la mémoire pour le pilote) :
+#   docker compose exec spark-worker /opt/spark/bin/spark-submit /opt/wikipulse/spark/…
 
-services: {}
+x-spark: &spark
+  image: wikipulse/spark:4.1.4
+  build:
+    context: ./infra/spark
+  profiles: [calcul, tout]
+  restart: unless-stopped
+  volumes:
+    - ./common:/opt/wikipulse/common:ro
+    - ./spark:/opt/wikipulse/spark:ro
+    - ./infra/spark:/opt/wikipulse/infra/spark:ro
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+x-env: &env
+  TZ: UTC
+  PYTHONPATH: /opt/wikipulse:/opt/spark/python:/opt/spark/python/lib/py4j-0.10.9.9-src.zip
+  HADOOP_USER_NAME: ${HADOOP_USER_NAME:-wikipulse}
+  SPARK_NO_DAEMONIZE: "1"
+  SPARK_DAEMON_MEMORY: 256m
+
+services:
+  spark-master:
+    <<: *spark
+    container_name: wikipulse-spark-master
+    hostname: spark-master
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.master.Master", "--host", "spark-master"]
+    mem_limit: 512m
+    environment: *env
+    ports:
+      - "127.0.0.1:8080:8080"           # interface web du master
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  spark-worker:
+    <<: *spark
+    container_name: wikipulse-spark-worker
+    hostname: spark-worker
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker", "spark://spark-master:7077"]
+    mem_limit: 2560m
+    environment:
+      <<: *env
+      SPARK_WORKER_MEMORY: 1g
+      SPARK_WORKER_CORES: "2"
+    ports:
+      - "127.0.0.1:8081:8081"           # interface web du worker
+    depends_on:
+      spark-master:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8081 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
