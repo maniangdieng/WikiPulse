@@ -42,7 +42,14 @@ Noms d'hôtes sur le réseau Docker `wikipulse_default` (= nom du service Compos
 /checkpoints/<nom-du-job>/                                                  checkpoints streaming
 ```
 
-- Facteur de réplication : 1 (profil léger, un seul DataNode).
+- Facteur de réplication : 1 (profil léger, un seul DataNode). Taille de bloc : 128 Mo.
+- **Utilisateur HDFS** : tous les jobs (Spark, Airflow, producteur) écrivent en tant que
+  `wikipulse`, via la variable `HADOOP_USER_NAME` de `.env` (chargée par `env_file`). Les zones
+  appartiennent à cet utilisateur et sont créées au démarrage du NameNode (`infra/hadoop/demarrer.sh`) :
+  un job n'a pas à les créer. `/datalake/bronze/recentchange` est en `700`.
+- Sans Kerberos, ces permissions protègent contre les erreurs, pas contre un utilisateur
+  malveillant (`HADOOP_USER_NAME` se déclare librement) : la vraie barrière est qu'aucun port
+  HDFS n'est exposé hors du réseau Docker.
 - `/datalake/bronze/recentchange` contient des **pseudonymes en clair** : accès restreint,
   rétention 30 jours, jamais lu par un service exposé.
 

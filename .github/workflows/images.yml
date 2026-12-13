@@ -1,0 +1,42 @@
+# Construit et teste les images du projet sur arm64, l'architecture de la VM Oracle (Ampere A1).
+# Ne tourne que si une image construite par nous change, car la construction est longue.
+name: Images arm64
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "infra/hadoop/**"
+      - ".github/workflows/images.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hdfs:
+    name: HDFS sur arm64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Construire et démarrer HDFS
+        run: |
+          cp .env.example .env
+          COMPOSE_PROFILES=stockage docker compose up -d --build --wait --wait-timeout 300 namenode datanode
+
+      - name: Critères d'acceptation de #3
+        run: ./infra/hadoop/verifier.sh
+
+      - name: Mémoire observée
+        if: always()
+        run: docker stats --no-stream --format "table {{.Name}}\t{{.MemUsage}}"
+
+      - name: Journaux en cas d'échec
+        if: failure()
+        run: COMPOSE_PROFILES=stockage docker compose logs --tail=200
