@@ -15,7 +15,6 @@ from datetime import date
 WIKIS_SUIVIS: tuple[str, ...] = ("frwiki", "enwiki", "eswiki", "dewiki", "arwiki", "ptwiki", "wowiki")
 
 
-
 def wiki_depuis_code_pageviews(code: str) -> str | None:
     """Nom du wiki (ex. frwiki) à partir du code de domaine des fichiers Pageviews.
 
@@ -52,14 +51,18 @@ class Config:
     checkpoints_root: str = field(default_factory=lambda: _env("CHECKPOINTS_ROOT", "/checkpoints"))
     kafka_bootstrap: str = field(default_factory=lambda: _env("KAFKA_BOOTSTRAP", "kafka:9092"))
     iceberg_catalog: str = field(default_factory=lambda: _env("ICEBERG_CATALOG", "lake"))
-    iceberg_rest_uri: str = field(default_factory=lambda: _env("ICEBERG_REST_URI", "http://iceberg-rest:8181"))
+    iceberg_rest_uri: str = field(
+        default_factory=lambda: _env("ICEBERG_REST_URI", "http://iceberg-rest:8181")
+    )
     iceberg_warehouse: str = field(
         default_factory=lambda: _env(
             "ICEBERG_WAREHOUSE", f"{_env('HDFS_URL', 'hdfs://namenode:8020').rstrip('/')}/datalake/warehouse"
         )
     )
     spark_master: str = field(default_factory=lambda: _env("SPARK_MASTER", "spark://spark-master:7077"))
-    elasticsearch_url: str = field(default_factory=lambda: _env("ELASTICSEARCH_URL", "http://elasticsearch:9200"))
+    elasticsearch_url: str = field(
+        default_factory=lambda: _env("ELASTICSEARCH_URL", "http://elasticsearch:9200")
+    )
 
     # --- Chemins HDFS --------------------------------------------------------------------------
     def chemin_bronze(self, source: str, jour: date | str) -> str:
