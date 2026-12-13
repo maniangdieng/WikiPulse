@@ -98,6 +98,9 @@ volumes:
    avec une valeur factice, dans la même PR.
 7. **Mesurer** : chaque PR qui ajoute un service indique la mémoire observée avec
    `docker stats --no-stream`.
+8. **Tâche unique** (service éphémère comme `hdfs-init` ou `elasticsearch-setup`) : `restart: "no"`,
+   pas de healthcheck ; les services qui en dépendent utilisent
+   `depends_on: { <tâche>: { condition: service_completed_successfully } }`.
 
 ## 5. Docker sur un PC Windows (WSL)
 

@@ -1,22 +1,16 @@
 # Elasticsearch 8 (tas 1 Go, plafond 1,5 Go) + Kibana (plafond 1 Go)
 # Responsable : @MameDiarra-D — issue #7
-# Profil(s) : restitution   (ajouter aussi le profil « tout » à chaque service)
-#
-# Fichier à compléter dans l'issue. Copier le modèle de service de infra/README.md §3.
-# Tant qu'il ne contient aucun service, Compose l'ignore.
-
-# Elasticsearch 8 (tas 1 Go, plafond 1,5 Go) + Kibana (plafond 1 Go)
-# Responsable : @MameDiarra-D — issue #7
 # Profil(s) : restitution   (+ « tout »)
 #
 # Prérequis hôte : vm.max_map_count >= 262144 (voir infra/README.md §5).
 # Sécurité activée : l'utilisateur « elastic » (ELASTIC_PASSWORD) administre, Kibana se
 # connecte avec « kibana_system » (KIBANA_SYSTEM_PASSWORD). Le compte correcteur en lecture
 # seule sera créé dans #28.
+# Les trois secrets sont obligatoires (${VAR:?…}) : Compose s'arrête si l'un manque dans .env.
 
 services:
   elasticsearch:
-    image: docker.elastic.co/elasticsearch/elasticsearch:8.15.3
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.19.26
     container_name: wikipulse-elasticsearch
     profiles: [restitution, tout]
     restart: unless-stopped
@@ -26,7 +20,7 @@ services:
       discovery.type: single-node
       xpack.security.enabled: "true"
       xpack.security.http.ssl.enabled: "false"   # HTTPS sera assuré par Caddy (#31)
-      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD}
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:?à renseigner dans .env}
       ES_JAVA_OPTS: -Xms1g -Xmx1g
     volumes:
       - elasticsearch-data:/usr/share/elasticsearch/data
@@ -42,10 +36,10 @@ services:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
 
-  # Tâche unique : fixe le mot de passe de kibana_system puis s'arrête.
-  # Exception aux règles du README (restart « no », pas de healthcheck) : ce n'est pas un service.
+  # Tâche unique : fixe le mot de passe de kibana_system puis s'arrête
+  # (règle « tâche unique » de infra/README.md §4 : restart « no », pas de healthcheck).
   elasticsearch-setup:
-    image: docker.elastic.co/elasticsearch/elasticsearch:8.15.3
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.19.26
     container_name: wikipulse-elasticsearch-setup
     profiles: [restitution, tout]
     restart: "no"
@@ -54,8 +48,8 @@ services:
       elasticsearch:
         condition: service_healthy
     environment:
-      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD}
-      KIBANA_SYSTEM_PASSWORD: ${KIBANA_SYSTEM_PASSWORD}
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:?à renseigner dans .env}
+      KIBANA_SYSTEM_PASSWORD: ${KIBANA_SYSTEM_PASSWORD:?à renseigner dans .env}
     entrypoint: ["/bin/bash", "-c"]
     command:
       - |
@@ -65,7 +59,7 @@ services:
           -d "{\"password\":\"$$KIBANA_SYSTEM_PASSWORD\"}"
 
   kibana:
-    image: docker.elastic.co/kibana/kibana:8.15.3
+    image: docker.elastic.co/kibana/kibana:8.19.26
     container_name: wikipulse-kibana
     profiles: [restitution, tout]
     restart: unless-stopped
@@ -77,15 +71,16 @@ services:
       TZ: UTC
       ELASTICSEARCH_HOSTS: http://elasticsearch:9200
       ELASTICSEARCH_USERNAME: kibana_system
-      ELASTICSEARCH_PASSWORD: ${KIBANA_SYSTEM_PASSWORD}
-      XPACK_SECURITY_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY}
-      XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY}
-      XPACK_REPORTING_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY}
+      ELASTICSEARCH_PASSWORD: ${KIBANA_SYSTEM_PASSWORD:?à renseigner dans .env}
+      XPACK_SECURITY_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY:?à renseigner dans .env}
+      XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY:?à renseigner dans .env}
+      XPACK_REPORTING_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY:?à renseigner dans .env}
       NODE_OPTIONS: --max-old-space-size=700
     ports:
       - "127.0.0.1:5601:5601"
     healthcheck:
-      test: ["CMD-SHELL", "curl -s -I http://localhost:5601 | grep -q 'HTTP/1.1 302 Found' || exit 1"]
+      # 200 ou 401 : Kibana répond (401 = sécurité active) ; 503 = il démarre encore
+      test: ["CMD-SHELL", "curl -s -o /dev/null -w '%{http_code}' http://localhost:5601/api/status | grep -qE '^(200|401)$'"]
       interval: 30s
       timeout: 10s
       retries: 10
