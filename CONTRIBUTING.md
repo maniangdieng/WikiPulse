@@ -143,7 +143,7 @@ La review est un travail à part entière : elle compte dans la rubrique R13 (or
   - aucun secret, aucun mot de passe, aucun fichier de données, aucun `.env` ;
   - aucun pseudonyme Wikipédia en clair au-delà de la zone bronze ;
   - les limites mémoire et la compatibilité arm64 sont respectées (profil léger) ;
-  - le code est compréhensible, et l'auteur sait l'expliquer.
+  - le code est compréhensible.
 - **Verdicts** : *Approve* (bon pour fusion), *Request changes* (bloquant, en disant précisément quoi
   corriger), *Comment* (remarque non bloquante). Préfixez les remarques mineures par `nit:`.
 - On critique le code, jamais la personne.

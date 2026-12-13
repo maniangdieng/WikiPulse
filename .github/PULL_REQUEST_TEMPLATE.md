@@ -24,7 +24,6 @@ Closes #
 - [ ] `mem_limit`, image arm64 et version figée pour tout nouveau service Docker
 - [ ] README / `.env.example` mis à jour si nécessaire
 - [ ] Aucune mention d'outil d'IA comme auteur ou co-auteur (commits, PR, code)
-- [ ] Je suis capable d'expliquer chaque ligne de cette PR
 
 ## Captures / mesures pour le rapport
 
