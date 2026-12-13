@@ -9,11 +9,11 @@ contenu="wikipulse $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 dc() { docker compose exec -T -e HADOOP_USER_NAME="$utilisateur" "$@"; }
 
-echo "1. Zones du lac (créées au démarrage du NameNode, en tâche de fond)"
-for _ in $(seq 30); do
-  dc namenode hdfs dfs -test -d /checkpoints 2>/dev/null && break
-  sleep 2
-done
+echo "1. Zones du lac (créées par le service hdfs-init)"
+# Attend la fin du conteneur, puis lit son code de sortie (0 si les zones sont prêtes)
+docker compose wait hdfs-init >/dev/null || true
+code=$(docker inspect -f '{{.State.ExitCode}}' "$(docker compose ps -a -q hdfs-init)")
+[ "$code" = "0" ] || { echo "ÉCHEC : hdfs-init a échoué (code $code), voir docker compose logs hdfs-init" >&2; exit 1; }
 zones=$(dc namenode hdfs dfs -ls /datalake | awk '{print $NF}' | grep '^/datalake/' | sort | tr '\n' ' ')
 echo "   $zones"
 for zone in bronze silver gold quarantine warehouse; do

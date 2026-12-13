@@ -1,4 +1,5 @@
 # HDFS : 1 NameNode + 1 DataNode, réplication 1 (plafond 1,4 Go)
+# + hdfs-init, conteneur éphémère (0,25 Go le temps de créer les zones, puis arrêté)
 # Responsable : @maniangdieng — issue #3
 # Profil : stockage (+ tout)
 #
@@ -25,7 +26,6 @@ services:
     environment:
       TZ: UTC
       HDFS_NAMENODE_OPTS: "-Xms256m -Xmx512m"
-      HDFS_PROPRIETAIRE: ${HADOOP_USER_NAME:-wikipulse}   # propriétaire des zones du lac
     volumes:
       - ./infra/hadoop/conf/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
       - ./infra/hadoop/conf/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
@@ -61,6 +61,30 @@ services:
       timeout: 5s
       retries: 5
       start_period: 60s
+
+  # Crée les zones du lac puis s'arrête (code 0). Un service qui écrit dans HDFS en dépend avec
+  #   depends_on: { hdfs-init: { condition: service_completed_successfully } }
+  # et non avec namenode « healthy » : le NameNode est actif avant que les zones existent.
+  # Il attend le DataNode : après un redémarrage, le NameNode reste en mode sans échec tant
+  # que le DataNode n'a pas déclaré ses blocs.
+  hdfs-init:
+    <<: *hdfs
+    container_name: wikipulse-hdfs-init
+    command: ["init"]
+    restart: "no"
+    mem_limit: 256m
+    environment:
+      TZ: UTC
+      HADOOP_CLIENT_OPTS: "-Xmx128m"
+      HDFS_PROPRIETAIRE: ${HADOOP_USER_NAME:-wikipulse}   # propriétaire des zones du lac
+    volumes:
+      - ./infra/hadoop/conf/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./infra/hadoop/conf/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+    depends_on:
+      namenode:
+        condition: service_healthy
+      datanode:
+        condition: service_healthy
 
 volumes:
   namenode-data:
