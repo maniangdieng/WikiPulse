@@ -15,6 +15,7 @@ x-spark: &spark
   volumes:
     - ./common:/opt/wikipulse/common:ro
     - ./spark:/opt/wikipulse/spark:ro
+    - ./sql:/opt/wikipulse/sql:ro
     - ./infra/spark:/opt/wikipulse/infra/spark:ro
   logging:
     driver: json-file
