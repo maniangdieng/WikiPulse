@@ -245,7 +245,7 @@ par PR et doit être approuvée par **tous** les membres.
 |---|---|
 | Maniang DIENG | 11/12/2026 |
 | Awa Yombé MANE | 07/12/2026 |
-| Yaya DRAME | |
+| Yaya DRAME | 14/12/2026 |
 | Mame Diarra DRAME | |
 
 > Pour signer : ouvrez une PR qui ajoute la date sur votre ligne (issue « Signer le contrat d'équipe »).
