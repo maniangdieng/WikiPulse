@@ -42,6 +42,9 @@ Noms d'hôtes sur le réseau Docker `wikipulse_default` (= nom du service Compos
 /checkpoints/<nom-du-job>/                                                  checkpoints streaming
 ```
 
+- Pageviews : l'heure du nom de fichier (UTC) est la **fin** de la période. Le dossier `date=J`
+  contient les 24 fichiers qui couvrent le jour J : `pageviews-J-010000.gz` à `J-230000.gz`,
+  plus `pageviews-(J+1)-000000.gz`.
 - Facteur de réplication : 1 (profil léger, un seul DataNode). Taille de bloc : 128 Mo.
 - **Utilisateur HDFS** : tous les jobs (Spark, Airflow, producteur) écrivent en tant que
   `wikipulse`, via la variable `HADOOP_USER_NAME` de `.env` (chargée par `env_file`). Les zones
@@ -83,8 +86,8 @@ Catalogue Spark : **`lake`** (type REST). Espaces de noms : `bronze`, `silver`, 
 
 | Table | Contenu | Issue | Responsable |
 |---|---|---|---|
-| `lake.bronze.pageviews` | `ligne` brute, `ts` (date et heure du fichier) | #12 | @Yahyadrame |
-| `lake.bronze.recentchange` | `json` brut (pseudonymes en clair), `ts` (date et heure du fichier) | #12 | @Yahyadrame |
+| `lake.bronze.pageviews` | `ligne` brute, `ts` (début de l'heure couverte) | #12 | @Yahyadrame |
+| `lake.bronze.recentchange` | `json` brut (pseudonymes en clair), `ts` (début de l'heure couverte) | #12 | @Yahyadrame |
 | `lake.silver.pageviews` | consultations typées, 7 wikis suivis | #15 | @Yahyadrame |
 | `lake.silver.recentchange` | événements nettoyés et pseudonymisés | #16, #14 | @Yahyadrame, @MameDiarra-D |
 | `lake.quarantine.pageviews` | rejets + `motif_rejet` | #15 | @Yahyadrame |
