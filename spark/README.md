@@ -26,3 +26,15 @@ Tables : `sql/bronze.sql` (à lancer une fois). Puis, depuis `spark-worker` :
 (purge et expiration des snapshots à chaque chargement). La purge se compte depuis aujourd'hui, pas
 depuis `--date` : recharger un jour de plus de 30 jours l'insère puis le supprime aussitôt. Accès : aucun port HDFS ni catalogue
 exposé sur Internet ; dans le réseau Docker, seuls nos jobs (utilisateur `wikipulse`) la lisent.
+
+## Silver pageviews (#15)
+
+Après le chargement bronze de la date, depuis `spark-worker` :
+
+```bash
+/opt/spark/bin/spark-sql -f /opt/wikipulse/sql/silver.sql   # une fois
+/opt/spark/bin/spark-submit /opt/wikipulse/spark/batch/silver_pageviews.py --date 2026-11-01
+```
+
+Le job échoue si `bronze ≠ silver + quarantaine + filtrées`. `acces` vaut `desktop` ou `mobile-web` :
+les fichiers Pageviews n'isolent pas les applications mobiles.
