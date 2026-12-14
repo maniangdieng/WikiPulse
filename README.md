@@ -36,6 +36,8 @@ git clone https://github.com/maniangdieng/WikiPulse.git
 cd WikiPulse
 make env                          # crée .env depuis .env.example, puis renseigner les vraies valeurs
 make up PROFILS=stockage          # démarre une couche (stockage, flux, calcul, orchestration, restitution)
+make up PROFILS=stockage,calcul   # HDFS, catalogue Iceberg et Spark
+./infra/spark/verifier.sh         # teste Spark + Iceberg (les deux profils démarrés)
 make ps                           # état des services
 make help                         # toutes les commandes
 ```

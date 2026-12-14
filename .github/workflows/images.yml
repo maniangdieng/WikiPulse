@@ -7,6 +7,8 @@ on:
     branches: [main]
     paths:
       - "infra/hadoop/**"
+      - "infra/iceberg-rest/**"
+      - "infra/spark/**"
       - ".github/workflows/images.yml"
   workflow_dispatch:
 
@@ -42,3 +44,27 @@ jobs:
       - name: Journaux en cas d'échec
         if: failure()
         run: COMPOSE_PROFILES=stockage docker compose logs --tail=200
+
+  spark:
+    name: Spark et catalogue Iceberg sur arm64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Construire et démarrer la couche stockage et Spark
+        run: |
+          cp .env.example .env
+          COMPOSE_PROFILES=stockage,calcul docker compose up -d --build --wait --wait-timeout 300 \
+            namenode datanode iceberg-rest spark-master spark-worker
+
+      - name: Critères d'acceptation de #5
+        run: ./infra/spark/verifier.sh
+
+      - name: Mémoire observée
+        if: always()
+        run: docker stats --no-stream --format "table {{.Name}}\t{{.MemUsage}}"
+
+      - name: Journaux en cas d'échec
+        if: failure()
+        run: COMPOSE_PROFILES=stockage,calcul docker compose logs --tail=200

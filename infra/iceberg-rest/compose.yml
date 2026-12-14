@@ -1,8 +1,44 @@
 # Catalogue Iceberg REST, entrepôt sur HDFS (plafond 0,4 Go)
 # Responsable : @Yahyadrame — issue #5
-# Profil(s) : stockage   (ajouter aussi le profil « tout » à chaque service)
+# Profil : stockage (+ tout)
 #
-# Fichier à compléter dans l'issue. Copier le modèle de service de infra/README.md §3.
-# Tant qu'il ne contient aucun service, Compose l'ignore.
+# La liste des tables est dans une base SQLite (volume iceberg-catalogue) ; les données et les
+# métadonnées des tables sont dans HDFS. Supprimer l'un sans l'autre rend les tables introuvables.
 
-services: {}
+services:
+  iceberg-rest:
+    image: wikipulse/iceberg-rest:1.10.1
+    build:
+      context: ./infra/iceberg-rest
+    container_name: wikipulse-iceberg-rest
+    profiles: [stockage, tout]
+    restart: unless-stopped
+    mem_limit: 400m
+    environment:
+      TZ: UTC
+      HADOOP_USER_NAME: ${HADOOP_USER_NAME:-wikipulse}
+      CATALOG_URI: jdbc:sqlite:/data/catalogue.db
+      CATALOG_WAREHOUSE: ${ICEBERG_WAREHOUSE:-hdfs://namenode:8020/datalake/warehouse}
+      CATALOG_IO__IMPL: org.apache.iceberg.hadoop.HadoopFileIO
+    volumes:
+      - iceberg-catalogue:/data
+      # Sans ces fichiers, le catalogue écrit ses métadonnées en 3 copies (1 seul DataNode).
+      - ./infra/hadoop/conf/core-site.xml:/etc/hadoop/conf/core-site.xml:ro
+      - ./infra/hadoop/conf/hdfs-site.xml:/etc/hadoop/conf/hdfs-site.xml:ro
+    ports:
+      - "127.0.0.1:8181:8181"
+    depends_on:
+      hdfs-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8181/v1/config || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+volumes:
+  iceberg-catalogue:
