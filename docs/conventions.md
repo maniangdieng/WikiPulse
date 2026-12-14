@@ -88,7 +88,7 @@ Catalogue Spark : **`lake`** (type REST). Espaces de noms : `bronze`, `silver`, 
 |---|---|---|---|
 | `lake.bronze.pageviews` | `ligne` brute, `ts` (début de l'heure couverte) | #12 | @Yahyadrame |
 | `lake.bronze.recentchange` | `json` brut (pseudonymes en clair), `ts` (début de l'heure couverte) | #12 | @Yahyadrame |
-| `lake.silver.pageviews` | consultations typées, 7 wikis suivis | #15 | @Yahyadrame |
+| `lake.silver.pageviews` | consultations typées (`ts`, `wiki`, `acces`, `page_title`, `count_views`, `total_response_size`), 7 wikis suivis | #15 | @Yahyadrame |
 | `lake.silver.recentchange` | événements nettoyés et pseudonymisés | #16, #14 | @Yahyadrame, @MameDiarra-D |
 | `lake.quarantine.pageviews` | rejets + `motif_rejet` | #15 | @Yahyadrame |
 | `lake.quarantine.recentchange` | rejets + `motif_rejet` | #16 | @Yahyadrame |
