@@ -22,3 +22,24 @@ CREATE TABLE IF NOT EXISTS lake.quarantine.pageviews (
     motif_rejet STRING
 ) USING iceberg
 PARTITIONED BY (days(ts));
+
+-- Événements des 7 wikis suivis, sans pseudonyme ni IP (#16).
+CREATE TABLE IF NOT EXISTS lake.silver.recentchange (
+    ts        TIMESTAMP,  -- heure de l'événement (UTC)
+    wiki      STRING,
+    type      STRING,     -- edit, new, log, categorize
+    namespace INT,
+    title     STRING,     -- articles seulement (namespace 0), vide ailleurs
+    bot       BOOLEAN,
+    user_hash STRING,     -- HMAC-SHA256 du pseudonyme ou de l'IP
+    meta_id   STRING
+) USING iceberg
+PARTITIONED BY (days(ts));
+
+-- Rejets : champ_obligatoire_absent, doublon. Pas de ligne brute (données personnelles).
+CREATE TABLE IF NOT EXISTS lake.quarantine.recentchange (
+    meta_id     STRING,
+    ts          TIMESTAMP,
+    motif_rejet STRING
+) USING iceberg
+PARTITIONED BY (days(ts));

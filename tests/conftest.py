@@ -6,7 +6,12 @@ doivent donc prendre et rendre des DataFrames, sans lire ni écrire elles-mêmes
 c'est ce qui les rend testables ici.
 """
 
+import os
+
 import pytest
+
+# Avant toute SparkSession : les processus Python des exécuteurs héritent de cet environnement.
+os.environ.setdefault("PSEUDO_SALT", "sel-de-test")
 
 
 @pytest.fixture(scope="session")

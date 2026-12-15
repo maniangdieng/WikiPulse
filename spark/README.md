@@ -38,3 +38,14 @@ Après le chargement bronze de la date, depuis `spark-worker` :
 
 Le job échoue si `bronze ≠ silver + quarantaine + filtrées`. `acces` vaut `desktop` ou `mobile-web` :
 les fichiers Pageviews n'isolent pas les applications mobiles.
+
+## Silver recentchange (#16)
+
+Après le chargement bronze de J (et de J+1 pour les événements en retard), depuis `spark-worker` :
+
+```bash
+/opt/spark/bin/spark-submit /opt/wikipulse/spark/batch/silver_recentchange.py --date 2026-12-13
+```
+
+Les tables sont dans `sql/silver.sql`. `PSEUDO_SALT` doit être renseigné dans `.env`. À planifier
+après le bronze de J+1 ; le job peut être relancé sans doublon.

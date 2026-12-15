@@ -55,6 +55,7 @@ services:
       <<: *env
       SPARK_WORKER_MEMORY: 1g
       SPARK_WORKER_CORES: "2"
+      PSEUDO_SALT: ${PSEUDO_SALT:-}           # pseudonymisation silver (#16), lue par pilote et exécuteurs
     ports:
       - "127.0.0.1:8081:8081"           # interface web du worker
     depends_on:
