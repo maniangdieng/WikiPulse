@@ -51,3 +51,5 @@ Thumbs.db
 # Outils Python
 .ruff_cache/
 .mypy_cache/
+# Archive brute du collecteur (champ user en clair : jamais dans Git)
+archive/
