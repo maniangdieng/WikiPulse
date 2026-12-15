@@ -27,5 +27,25 @@ services:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
 
+  producer:
+    build:
+      context: .
+      dockerfile: infra/producer/Dockerfile
+    container_name: wikipulse-producer
+    profiles: [flux, tout]
+    restart: unless-stopped
+    mem_limit: 100m
+    env_file: [.env]
+    environment:
+      TZ: UTC
+      KAFKA_BOOTSTRAP: kafka:29092
+    depends_on:
+      kafka:
+        condition: service_healthy
+    command: ["python", "-m", "ingestion.producer"]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
 volumes:
   producer-archive:
