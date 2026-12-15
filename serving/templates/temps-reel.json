@@ -1,0 +1,30 @@
+{
+  "index_patterns": ["wikipulse-temps-reel-*"],
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0
+    },
+    "aliases": {
+      "wikipulse-temps-reel": {}
+    },
+    "mappings": {
+      "dynamic": "strict",
+      "properties": {
+        "indicateur":       { "type": "keyword" },
+        "fenetre_debut":    { "type": "date" },
+        "fenetre_fin":      { "type": "date" },
+        "wiki":             { "type": "keyword" },
+        "titre": {
+          "type": "text",
+          "fields": { "keyword": { "type": "keyword", "ignore_above": 512 } }
+        },
+        "nb_modifications": { "type": "long" },
+        "nb_total":         { "type": "long" },
+        "nb_bots":          { "type": "long" },
+        "nb_humains":       { "type": "long" },
+        "part_bots":        { "type": "double" }
+      }
+    }
+  }
+}
