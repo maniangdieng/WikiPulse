@@ -18,7 +18,7 @@ x-airflow-common: &airflow-common
     AIRFLOW__LOGGING__LOGGING_LEVEL: INFO
     PYTHONUNBUFFERED: "1"
   volumes:
-    - ./dags:/opt/airflow/dags:ro
+    - ./infra/airflow/dags:/opt/airflow/dags:ro
     - airflow-logs:/opt/airflow/logs
   depends_on:
     airflow-postgres:
@@ -84,7 +84,7 @@ services:
   airflow-scheduler:
     <<: *airflow-common
     container_name: wikipulse-airflow-scheduler
-    mem_limit: 300m
+    mem_limit: 500m
     command: scheduler
 
 volumes:
