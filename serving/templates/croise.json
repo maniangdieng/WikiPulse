@@ -1,0 +1,32 @@
+{
+  "index_patterns": ["wikipulse-croise-*"],
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0
+    },
+    "aliases": {
+      "wikipulse-croise": {}
+    },
+    "mappings": {
+      "dynamic": "strict",
+      "properties": {
+        "indicateur":            { "type": "keyword" },
+        "fenetre_debut":         { "type": "date" },
+        "fenetre_fin":           { "type": "date" },
+        "wiki":                  { "type": "keyword" },
+        "titre": {
+          "type": "text",
+          "fields": { "keyword": { "type": "keyword", "ignore_above": 512 } }
+        },
+        "nb_modifications":      { "type": "long" },
+        "moyenne_historique":    { "type": "double" },
+        "ecart_pct":             { "type": "double" },
+        "reference":             { "type": "keyword" },
+        "nb_jours_historique":   { "type": "integer" },
+        "vues_moyennes_jour":    { "type": "double" },
+        "modifs_pour_100k_vues": { "type": "double" }
+      }
+    }
+  }
+}
