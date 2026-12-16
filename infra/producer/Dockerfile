@@ -5,7 +5,7 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
-RUN pip install --no-cache-dir requests==2.32.3 sseclient-py==1.8.0 kafka-python-ng
+RUN pip install --no-cache-dir requests==2.32.3 sseclient-py==1.8.0 kafka-python-ng==2.2.3
 
 # Utilisateur non root ; /app/archive lui appartient (le volume Docker en hérite)
 RUN useradd --system --uid 10001 --no-create-home collecteur \

@@ -11,9 +11,11 @@ Reconnexion automatique en cas de coupure réseau.
 from __future__ import annotations
 
 import json
+import os
 import signal
 import sys
 import time
+from pathlib import Path
 from typing import Any
 
 import requests
@@ -35,6 +37,8 @@ STREAM_URL = "https://stream.wikimedia.org/v2/stream/recentchange"
 USER_AGENT = "WikiPulse/1.0 (https://github.com/maniangdieng/WikiPulse)"
 RECONNECT_DELAY_S = 5
 REQUEST_TIMEOUT_S = 60
+ARCHIVE_ROOT = Path(os.environ.get("ARCHIVE_ROOT", "/app/archive"))
+LAST_SEND_FILE = ARCHIVE_ROOT / "_last_send.txt"
 
 logger = get_logger(__name__)
 
@@ -73,7 +77,7 @@ def construire_producteur(bootstrap: str) -> KafkaProducer:
     )
 
 
-def collecter(config, producer: KafkaProducer, stop: dict[str, bool]) -> None:
+def collecter(producer: KafkaProducer, stop: dict[str, bool]) -> None:
     """Boucle de lecture SSE avec reconnexion automatique."""
     headers = {"Accept": "text/event-stream", "User-Agent": USER_AGENT}
     envoyes = 0
@@ -110,6 +114,8 @@ def collecter(config, producer: KafkaProducer, stop: dict[str, bool]) -> None:
                     value=evenement,
                 ).add_errback(_on_send_error)
                 envoyes += 1
+                LAST_SEND_FILE.parent.mkdir(parents=True, exist_ok=True)
+                LAST_SEND_FILE.touch()
 
                 maintenant = time.monotonic()
                 if maintenant - dernier_log >= 60:
@@ -143,7 +149,7 @@ def main() -> int:
     signal.signal(signal.SIGINT, _arreter)
 
     try:
-        collecter(config, producer, stop)
+        collecter(producer, stop)
     finally:
         producer.flush(timeout=10)
         producer.close()
