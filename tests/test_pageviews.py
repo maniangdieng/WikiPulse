@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 from datetime import date
 from pathlib import Path
+
+import pytest
 
 from ingestion.pageviews import (
     md5_fichier,
     nom_fichier,
     url_fichier,
     url_md5,
+    verifier_gzip,
 )
 
 
@@ -42,3 +46,20 @@ def test_md5_fichier(tmp_path: Path):
     fichier.write_bytes(contenu)
     attendu = hashlib.md5(contenu).hexdigest()
     assert md5_fichier(fichier) == attendu
+
+
+def test_verifier_gzip_valide(tmp_path: Path):
+    fichier = tmp_path / "valide.gz"
+    with gzip.open(fichier, "wb") as f:
+        f.write(b"bonjour wikipulse\n")
+    verifier_gzip(fichier)
+
+
+def test_verifier_gzip_tronque(tmp_path: Path):
+    fichier = tmp_path / "tronque.gz"
+    with gzip.open(fichier, "wb") as f:
+        f.write(b"bonjour wikipulse\n" * 1000)
+    contenu = fichier.read_bytes()
+    fichier.write_bytes(contenu[:-5])
+    with pytest.raises((EOFError, gzip.BadGzipFile, OSError)):
+        verifier_gzip(fichier)

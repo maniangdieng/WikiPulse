@@ -1,8 +1,8 @@
 """Ingestion batch des pageviews Wikimedia vers HDFS bronze (issue #11).
 
 Télécharge les 24 fichiers horaires `pageviews-AAAAMMJJ-HH0000.gz` d'une date
-depuis dumps.wikimedia.org, vérifie leur somme MD5, puis les dépose sans
-transformation dans HDFS :
+depuis dumps.wikimedia.org, vérifie leur intégrité (taille + gzip, et MD5 si
+disponible), puis les dépose sans transformation dans HDFS :
     /datalake/bronze/pageviews/date=AAAA-MM-JJ/
 
 Idempotent : relancer la même date réécrit la partition (hdfs dfs -put -f).
@@ -11,6 +11,7 @@ Idempotent : relancer la même date réécrit la partition (hdfs dfs -put -f).
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import subprocess
 import sys
@@ -53,10 +54,13 @@ def nom_fichier(jour: date, heure: int) -> str:
 
 
 def telecharger_md5(jour: date) -> dict[str, str]:
-    """Télécharge le fichier md5sums et renvoie {nom_fichier: md5}."""
+    """Télécharge le fichier md5sums si disponible ; renvoie {} si 404."""
     url = url_md5(jour)
     logger.info("Téléchargement de %s", url)
     reponse = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT_S)
+    if reponse.status_code == 404:
+        logger.info("Pas de fichier md5sums pour %s, vérification par taille et gzip", jour)
+        return {}
     reponse.raise_for_status()
     resultat: dict[str, str] = {}
     for ligne in reponse.text.splitlines():
@@ -65,8 +69,7 @@ def telecharger_md5(jour: date) -> dict[str, str]:
             continue
         parties = ligne.split()
         if len(parties) >= 2:
-            md5, nom = parties[0], parties[-1]
-            resultat[nom] = md5
+            resultat[parties[-1]] = parties[0]
     return resultat
 
 
@@ -79,17 +82,32 @@ def md5_fichier(chemin: Path) -> str:
     return h.hexdigest()
 
 
+def verifier_gzip(chemin: Path) -> None:
+    """Vérifie qu'un fichier .gz est lisible en entier (détecte troncature)."""
+    with gzip.open(chemin, "rb") as f:
+        for _ in iter(lambda: f.read(1 << 20), b""):
+            pass
+
+
 def telecharger_fichier(url: str, destination: Path, md5_attendu: str | None) -> None:
-    """Télécharge un fichier avec vérification MD5 et reprises en cas d'échec."""
+    """Télécharge avec vérification taille + gzip (+ MD5 si fourni), reprise en cas d'échec."""
     for tentative in range(1, RETRIES + 1):
         try:
             logger.info("Téléchargement %s (tentative %d/%d)", url, tentative, RETRIES)
             with requests.get(url, headers={"User-Agent": USER_AGENT}, stream=True, timeout=TIMEOUT_S) as r:
                 r.raise_for_status()
+                taille_attendue = r.headers.get("Content-Length")
                 with destination.open("wb") as f:
                     for bloc in r.iter_content(chunk_size=1 << 20):
                         if bloc:
                             f.write(bloc)
+            if taille_attendue is not None:
+                taille_obtenue = destination.stat().st_size
+                if taille_obtenue != int(taille_attendue):
+                    raise ValueError(
+                        f"Taille incorrecte pour {destination.name} : {taille_obtenue} != {taille_attendue}"
+                    )
+            verifier_gzip(destination)
             if md5_attendu is not None:
                 obtenu = md5_fichier(destination)
                 if obtenu != md5_attendu:
@@ -115,7 +133,6 @@ def ingerer_date(jour: date) -> None:
     """Télécharge et dépose les 24 fichiers horaires d'une date dans HDFS bronze."""
     config = charger_config()
     dossier_bronze = config.chemin_bronze("pageviews", jour)
-    # Crée le dossier HDFS cible (idempotent)
     subprocess.run(["hdfs", "dfs", "-mkdir", "-p", dossier_bronze], check=True)
 
     md5s = telecharger_md5(jour)
@@ -126,8 +143,6 @@ def ingerer_date(jour: date) -> None:
             nom = nom_fichier(jour, heure)
             url = url_fichier(jour, heure)
             md5_attendu = md5s.get(nom)
-            if md5_attendu is None:
-                logger.warning("MD5 introuvable pour %s, téléchargement sans vérification", nom)
             destination = tmp_path / nom
             telecharger_fichier(url, destination, md5_attendu)
             deposer_hdfs(destination, f"{dossier_bronze}/{nom}")
