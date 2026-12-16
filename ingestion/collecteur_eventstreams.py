@@ -1,4 +1,4 @@
-"""Collecteur brut du flux Wikimedia EventStreams (issue #42).
+"""Collecteur brut du flux Wikimedia EventStreams (issue #42, suite #13).
 
 Écrit les événements `recentchange` bruts en JSONL compressé (gzip),
 un fichier par heure :
@@ -12,12 +12,16 @@ par une ancienne exécution), pour qu'un arrêt brutal ne produise jamais un
 Gère :
 - la reprise après coupure via l'en-tête Last-Event-ID (persisté sur disque) ;
 - le journal des coupures dans archive/recentchange/_coupures.log ;
-- l'arrêt propre sur SIGTERM/SIGINT.
+- l'arrêt propre sur SIGTERM/SIGINT ;
+- (optionnel, PUBLIER_KAFKA=1) la publication des mêmes événements dans Kafka,
+  filtrés et pseudonymisés, à partir de la MÊME connexion SSE : une seule
+  lecture du flux Wikimedia pour l'archivage et pour Kafka.
 """
 
 from __future__ import annotations
 
 import gzip
+import json
 import os
 import shutil
 import signal
@@ -114,24 +118,73 @@ def nettoyer_au_demarrage() -> None:
         compresser(temporaire)
 
 
-def sauvegarder_position(fh: Any, dernier_id: str | None) -> None:
-    """Vide le tampon d'écriture PUIS enregistre l'ID (mieux vaut un doublon qu'un trou)."""
+def preparer_kafka() -> tuple[Any, Any] | None:
+    """Prépare la publication Kafka si PUBLIER_KAFKA=1 (sinon None : archivage seul).
+
+    Retourne (module ingestion.producer, KafkaProducer). Import tardif : un
+    collecteur lancé sans Kafka n'a pas besoin de kafka-python.
+    """
+    if os.environ.get("PUBLIER_KAFKA", "0") != "1":
+        return None
+    from common.config import charger_config, sel_pseudonymisation
+    from ingestion import producer as pub
+
+    config = charger_config()
+    sel_pseudonymisation()
+    logger.info("Publication Kafka activée (%s)", config.kafka_bootstrap)
+    return pub, pub.construire_producteur(config.kafka_bootstrap)
+
+
+def publier(kafka: tuple[Any, Any], donnees: str) -> bool:
+    """Filtre, nettoie et publie un événement dans Kafka. True si publié."""
+    pub, producer = kafka
+    try:
+        evenement = json.loads(donnees)
+    except json.JSONDecodeError:
+        logger.warning("Événement JSON invalide : non publié dans Kafka")
+        return False
+    if evenement.get("wiki") not in pub.WIKIS_SUIVIS:
+        return False
+
+    evenement = pub.nettoyer(evenement)
+    producer.send(
+        pub.TOPIC_RECENTCHANGE,
+        key=pub.cle_partition(evenement),
+        value=evenement,
+    ).add_errback(pub._on_send_error)
+    try:
+        pub.LAST_SEND_FILE.parent.mkdir(parents=True, exist_ok=True)
+        pub.LAST_SEND_FILE.touch()  # utilisé par le healthcheck
+    except OSError as exc:
+        logger.warning("Impossible de toucher %s : %s", pub.LAST_SEND_FILE, exc)
+    return True
+
+
+def sauvegarder_position(
+    fh: Any, dernier_id: str | None, kafka: tuple[Any, Any] | None = None
+) -> None:
+    """Vide les tampons (fichier ET Kafka) PUIS enregistre l'ID (mieux vaut un doublon qu'un trou)."""
     if fh is not None:
         fh.flush()
+    if kafka is not None:
+        kafka[1].flush(timeout=10)
     if dernier_id:
         ecrire_last_event_id(dernier_id)
 
 
 def collecter(stop: dict[str, bool]) -> None:
-    """Boucle principale : lecture SSE + écriture JSONL par heure."""
+    """Boucle principale : lecture SSE + écriture JSONL par heure (+ Kafka si activé)."""
     ARCHIVE_ROOT.mkdir(parents=True, exist_ok=True)
     nettoyer_au_demarrage()
+    kafka = preparer_kafka()
 
     fh: Any = None
     fichier_courant: Path | None = None
     dernier_id: str | None = None
     derniere_sauvegarde = time.monotonic()
     panne: tuple[datetime, str] | None = None  # (heure de la panne, raison)
+    publies = 0
+    dernier_log = time.monotonic()
 
     try:
         while not stop["flag"]:
@@ -173,19 +226,28 @@ def collecter(stop: dict[str, bool]) -> None:
                     if fichier_voulu != fichier_courant:
                         if fh is not None:
                             fh.close()
-                            sauvegarder_position(None, dernier_id)
+                            sauvegarder_position(None, dernier_id, kafka)
                             compresser(fichier_courant)
                         fichier_courant = fichier_voulu
                         fh = fichier_courant.open("a", encoding="utf-8")
                         logger.info("Écriture dans %s", fichier_courant)
 
                     fh.write(msg.data.replace("\n", " ") + "\n")  # pas de flush par événement
+
+                    # Même événement, même connexion : publication dans Kafka.
+                    if kafka is not None and publier(kafka, msg.data):
+                        publies += 1
+
                     if msg.id:
                         dernier_id = msg.id
 
                     if time.monotonic() - derniere_sauvegarde >= SAVE_ID_EVERY_S:
-                        sauvegarder_position(fh, dernier_id)
+                        sauvegarder_position(fh, dernier_id, kafka)
                         derniere_sauvegarde = time.monotonic()
+
+                    if kafka is not None and time.monotonic() - dernier_log >= 60:
+                        logger.info("%d messages publiés dans Kafka", publies)
+                        dernier_log = time.monotonic()
 
             except requests.RequestException as exc:
                 logger.warning("Flux interrompu (%s)", exc)
@@ -199,7 +261,7 @@ def collecter(stop: dict[str, bool]) -> None:
                 if response is not None:
                     response.close()
                 try:
-                    sauvegarder_position(fh, dernier_id)
+                    sauvegarder_position(fh, dernier_id, kafka)
                 except OSError:
                     logger.exception("Sauvegarde de la position impossible")
 
@@ -208,6 +270,10 @@ def collecter(stop: dict[str, bool]) -> None:
     finally:
         if fh is not None:
             fh.close()
+        if kafka is not None:
+            kafka[1].flush(timeout=10)
+            kafka[1].close()
+            logger.info("Producteur Kafka fermé.")
         if dernier_id:
             ecrire_last_event_id(dernier_id)
         # Le fichier .jsonl restant sera compressé au prochain démarrage.
