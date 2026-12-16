@@ -98,6 +98,8 @@ Catalogue Spark : **`lake`** (type REST). Espaces de noms : `bronze`, `silver`, 
 
 Le schéma de colonnes de chaque table est défini dans `sql/` par son responsable, puis reporté ici.
 
+Schéma en étoile gold : voir [`schema-etoile.md`](schema-etoile.md).
+
 ## 6. Pseudonymisation
 
 - Fonction : **HMAC-SHA256** avec la clé secrète `PSEUDO_SALT` (variable de `.env`) appliquée au
