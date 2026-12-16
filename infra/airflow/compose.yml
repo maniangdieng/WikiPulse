@@ -15,10 +15,11 @@ x-airflow-common: &airflow-common
     AIRFLOW__CORE__FERNET_KEY: ""
     AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "True"
     AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "False"
+    AIRFLOW__WEBSERVER__WORKERS: "2"
     AIRFLOW__LOGGING__LOGGING_LEVEL: INFO
     PYTHONUNBUFFERED: "1"
   volumes:
-    - ./infra/airflow/dags:/opt/airflow/dags:ro
+    - ./airflow/dags:/opt/airflow/dags:ro
     - airflow-logs:/opt/airflow/logs
   depends_on:
     airflow-postgres:
@@ -74,6 +75,11 @@ services:
     command: webserver
     ports:
       - "127.0.0.1:8080:8080"
+    depends_on:
+      airflow-postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health || exit 1"]
       interval: 30s
@@ -86,6 +92,17 @@ services:
     container_name: wikipulse-airflow-scheduler
     mem_limit: 500m
     command: scheduler
+    depends_on:
+      airflow-postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "airflow jobs check --job-type SchedulerJob --hostname \"$${HOSTNAME}\""]
+      interval: 30s
+      timeout: 30s
+      retries: 5
+      start_period: 60s
 
 volumes:
   airflow-postgres-data:
