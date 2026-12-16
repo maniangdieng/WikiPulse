@@ -56,7 +56,7 @@ jobs:
           java-version: "21"
 
       - name: Installer les dépendances
-        run: pip install -r requirements-dev.txt
+        run: pip install --no-cache-dir -r requirements-dev.txt
 
       - name: Lint (ruff)
         run: ruff check .
