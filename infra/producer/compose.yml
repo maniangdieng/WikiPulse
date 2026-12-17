@@ -1,5 +1,7 @@
-# Collecteur puis producteur EventStreams recentchange, service permanent (plafond 0,15 Go)
-# Responsable : @ashura-mane — issue #42, #13
+# Collecteur EventStreams recentchange, service permanent
+# Une seule lecture du flux SSE Wikimedia : le collecteur archive en JSONL
+# ET publie dans Kafka (PUBLIER_KAFKA=1). Issues #42 et #13.
+# Responsable : @ashura-mane
 # Profil(s) : flux (ajouter aussi le profil « tout » à chaque service)
 
 services:
@@ -10,15 +12,24 @@ services:
     container_name: wikipulse-collecteur
     profiles: [flux, tout]
     restart: unless-stopped
-    mem_limit: 100m
+    mem_limit: 150m
     env_file: [.env]
     environment:
       TZ: UTC
       ARCHIVE_ROOT: /app/archive
+      PUBLIER_KAFKA: "1"
+      KAFKA_BOOTSTRAP: kafka:29092
+      PSEUDO_SALT: ${PSEUDO_SALT:?à renseigner dans .env}
+    depends_on:
+      kafka:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
     volumes:
       - producer-archive:/app/archive
     healthcheck:
-      test: ["CMD-SHELL", "test $$(( $$(date +%s) - $$(stat -c %Y /app/archive/recentchange/_last_event_id.txt) )) -lt 180"]
+      # Position SSE sauvegardée récemment ET dernier envoi Kafka récent
+      test: ["CMD-SHELL", "test $$(( $$(date +%s) - $$(stat -c %Y /app/archive/recentchange/_last_event_id.txt) )) -lt 180 && test $$(( $$(date +%s) - $$(stat -c %Y /app/archive/_last_send.txt) )) -lt 180"]
       interval: 60s
       timeout: 5s
       retries: 5
@@ -27,12 +38,15 @@ services:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
 
+  # Producteur autonome (ancienne version de #13) : NE PAS lancer en même temps
+  # que le collecteur, sinon il y a deux connexions à Wikimedia et des doublons
+  # dans Kafka. Utile seulement comme secours : docker compose --profile producteur-seul up -d
   producer:
     build:
       context: .
       dockerfile: infra/producer/Dockerfile
     container_name: wikipulse-producer
-    profiles: [flux, tout]
+    profiles: [producteur-seul]
     restart: unless-stopped
     mem_limit: 100m
     environment:
