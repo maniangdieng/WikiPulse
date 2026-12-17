@@ -28,9 +28,11 @@ FROM (
     JOIN lake.gold.dim_page p ON p.id_page = c.id_page
     -- Étape 2 : sur ces 100 candidats seulement, on écarte les pages qui ne sont pas des articles.
     WHERE p.titre NOT IN ('-', 'Main_Page', 'Wikipédia:Accueil_principal', 'Wikipedia:Portada',
-                          'Wikipedia:Hauptseite', 'الصفحة_الرئيسية', 'Wikipédia:Página_principal',
+                          'Wikipedia:Hauptseite', 'الصفحة_الرئيسة', 'Wikipédia:Página_principal',
                           'Xët_wu_njëkk')
-      AND p.titre NOT RLIKE '(?i)^(special|spécial|especial|spezial|خاص|user|utilisateur|usuario|usuário|benutzer|مستخدم|wikipedia|wikipédia|ويكيبيديا|file|fichier|archivo|datei|ficheiro|ملف|portal|portail|بوابة|category|catégorie|categoría|categoria|kategorie|تصنيف|help|aide|ayuda|ajuda|hilfe|template|modèle|plantilla|predefinição|vorlage|talk|discussion):'
+      AND p.titre NOT RLIKE '(?i)^(special|spécial|especial|spezial|خاص|jagleel|user|utilisateur|usuario|usuário|usuário\\(a\\)|benutzer|مستخدم|jëfandikukat|wikipedia|wikipédia|ويكيبيديا|file|fichier|archivo|datei|ficheiro|ملف|dencukaay|portal|portail|بوابة|category|catégorie|categoría|categoria|kategorie|تصنيف|wàll|help|aide|ayuda|ajuda|hilfe|template|modèle|plantilla|predefinição|vorlage|قالب|royuwaay):'
+      -- Pages de discussion, simples (Talk:) ou composées (User_talk:, Benutzer_Diskussion:…).
+      AND p.titre NOT RLIKE '(?i)^[^:]*(talk|discussion|discusión|discussão|diskussion|نقاش|waxtaan)[^:]*:'
 )
 WHERE rang <= 20
 ORDER BY date, wiki, rang;
