@@ -103,4 +103,13 @@ with DAG(
         "silver_to_gold.py",
     )
 
-    ingestion >> bronze >> silver >> gold
+    qualite = BashOperator(
+        task_id="controles_qualite",
+        bash_command=(
+            "/opt/spark/bin/spark-submit "
+            "/opt/wikipulse/spark/batch/controles_qualite.py "
+            "--date {{ ds }}"
+        ),
+    )
+
+    ingestion >> bronze >> silver >> gold >> qualite
