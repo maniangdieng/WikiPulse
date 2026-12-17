@@ -18,8 +18,10 @@ x-airflow-common: &airflow-common
     AIRFLOW__WEBSERVER__WORKERS: "2"
     AIRFLOW__LOGGING__LOGGING_LEVEL: INFO
     PYTHONUNBUFFERED: "1"
+    PYTHONPATH: /opt/wikipulse
   volumes:
     - ./airflow/dags:/opt/airflow/dags:ro
+    - ./common:/opt/wikipulse/common:ro
     - airflow-logs:/opt/airflow/logs
   depends_on:
     airflow-postgres:
