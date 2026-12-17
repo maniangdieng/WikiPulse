@@ -66,8 +66,13 @@ Noms d'hôtes sur le réseau Docker `wikipulse_default` (= nom du service Compos
 | Topic | `wiki.recentchange` |
 | Partitions / réplication | 3 / 1 |
 | Rétention | 24 h |
-| Clé | valeur du champ `wiki` (ex. `frwiki`), encodée en UTF-8 |
+| Clé | `wiki:title` (ex. `frwiki:Dakar`), encodée en UTF-8 |
 | Valeur | JSON UTF-8, une ligne par événement |
+
+**Choix de la clé de partition.** La clé `wiki:title` vise à mieux répartir les événements
+entre les trois partitions tout en regroupant les modifications d'une même page dans
+la même partition. L'ordre global par wiki n'est pas nécessaire, car les indicateurs
+streaming utilisent des fenêtres sur `event_time` avec watermark (#13).
 
 **Format de la valeur.** C'est l'événement EventStreams `recentchange` d'origine, **pseudonymisé
 par le producteur** (retour de l'enseignante, voir `docs/retour-cadrage.md`) :
