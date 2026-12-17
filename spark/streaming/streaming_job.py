@@ -7,19 +7,27 @@ Indicateur 1 : modifications par minute et par wiki (fenêtre fixe d'une minute)
 Indicateur 2 : part de robots et d'humains par wiki (fenêtre fixe de 5 minutes).
 Indicateur 3 : pages les plus modifiées sur 15 minutes (fenêtre glissante,
                pas d'une minute).
+
+Sortie : STREAMING_SORTIE=console (défaut, pour essayer) ou elasticsearch.
 """
+
+import os
 
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql import types as T
 
 from common.config import TOPIC_RECENTCHANGE, WIKIS_SUIVIS, charger_config
+from serving.elastic import construire_actions, creer_client, envoyer
 
 INTERVALLE = "30 seconds"  # fréquence de calcul des micro-lots
 
 # Le checkpoint fige ce nombre au premier lancement : pour le changer,
-# il faut supprimer les checkpoints sur HDFS (décision à noter dans docs/conventions.md).
+# il faut supprimer les checkpoints sur HDFS (voir docs/conventions.md).
 SHUFFLE_PARTITIONS = 8
+
+# Format des dates envoyées à Elasticsearch (UTC).
+FORMAT_DATE = "yyyy-MM-dd'T'HH:mm:ss'Z'"
 
 # Champs de l'événement recentchange utilisés par les indicateurs.
 SCHEMA = T.StructType(
@@ -101,6 +109,30 @@ def modifications_par_page(evenements):
     )
 
 
+def preparer_pour_elasticsearch(indicateur, nom):
+    """Renomme les colonnes comme dans le mapping (serving/templates/)."""
+    return (
+        indicateur.withColumn("indicateur", F.lit(nom))
+        .withColumn("fenetre_debut", F.date_format("window.start", FORMAT_DATE))
+        .withColumn("fenetre_fin", F.date_format("window.end", FORMAT_DATE))
+        .drop("window")
+        .withColumnRenamed("title", "titre")
+    )
+
+
+def ecrire_lot_elasticsearch(famille, cles_id, cfg):
+    """Fabrique la fonction que Spark appelle à chaque micro-lot (foreachBatch)."""
+
+    def ecrire_lot(lot, numero_lot):
+        # Un lot contient quelques centaines à quelques milliers de lignes : collect() suffit.
+        lignes = [ligne.asDict() for ligne in lot.collect()]
+        actions = construire_actions(lignes, famille, cles_id)
+        ecrits = envoyer(creer_client(cfg.elasticsearch_url), actions)
+        print(f"lot {numero_lot} : {ecrits} documents envoyés ({famille})", flush=True)
+
+    return ecrire_lot
+
+
 def demarrer_console(indicateur, nom, cfg):
     """Lance une requête qui affiche l'indicateur en console (phase de test)."""
     # Le checkpoint est sur HDFS : on peut redémarrer le job sans perte ni doublon
@@ -110,6 +142,20 @@ def demarrer_console(indicateur, nom, cfg):
         .outputMode("update")
         .format("console")
         .option("truncate", "false")
+        .option("checkpointLocation", checkpoint)
+        .trigger(processingTime=INTERVALLE)
+        .start()
+    )
+
+
+def demarrer_elasticsearch(indicateur, nom, cles_id, cfg):
+    """Lance une requête qui écrit l'indicateur dans Elasticsearch."""
+    # Checkpoint distinct de celui de la console : on ne change pas de sortie sur un même checkpoint
+    checkpoint = cfg.uri_hdfs(cfg.chemin_checkpoint(f"streaming_es_{nom}"))
+    return (
+        indicateur.writeStream.queryName(f"es_{nom}")
+        .outputMode("update")
+        .foreachBatch(ecrire_lot_elasticsearch("temps-reel", cles_id, cfg))
         .option("checkpointLocation", checkpoint)
         .trigger(processingTime=INTERVALLE)
         .start()
@@ -127,10 +173,20 @@ def main():
     spark.sparkContext.setLogLevel("WARN")
 
     evenements = lire_evenements(spark, cfg)
+    sortie = os.environ.get("STREAMING_SORTIE", "console")
 
-    demarrer_console(modifications_par_minute(evenements), "ind1", cfg)
-    demarrer_console(part_bots_humains(evenements), "ind2", cfg)
-    demarrer_console(modifications_par_page(evenements), "ind3", cfg)
+    cles = ("indicateur", "fenetre_debut", "wiki")  # ce qui identifie une ligne
+    indicateurs = [
+        ("ind1", modifications_par_minute(evenements), cles),
+        ("ind2", part_bots_humains(evenements), cles),
+        ("ind3", modifications_par_page(evenements), (*cles, "titre")),
+    ]
+    for nom, indicateur, cles_id in indicateurs:
+        if sortie == "elasticsearch":
+            prepare = preparer_pour_elasticsearch(indicateur, nom)
+            demarrer_elasticsearch(prepare, nom, cles_id, cfg)
+        else:
+            demarrer_console(indicateur, nom, cfg)
 
     spark.streams.awaitAnyTermination()
 
