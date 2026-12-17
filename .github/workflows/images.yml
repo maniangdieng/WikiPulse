@@ -27,10 +27,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Configurer le groupe Docker
-        run: |
-          echo "DOCKER_GID=$(stat -c '%g' /var/run/docker.sock)" >> "$GITHUB_ENV"
-
       - name: Construire et démarrer HDFS
         run: |
           cp .env.example .env
@@ -55,10 +51,6 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-
-      - name: Configurer le groupe Docker
-        run: |
-          echo "DOCKER_GID=$(stat -c '%g' /var/run/docker.sock)" >> "$GITHUB_ENV"
 
       - name: Construire et démarrer la couche stockage et Spark
         run: |

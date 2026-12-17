@@ -136,22 +136,22 @@ et respecte le principe de mutualisation des ressources de la VM.
 
 ### Configuration du groupe Docker
 
-Sur la VM Linux, récupérer le GID du groupe Docker :
+La variable `DOCKER_GID` est définie à 0 par défaut dans
+`.env.example` pour Docker Desktop.
 
-```bash
-getent group docker | cut -d: -f3
-```
-
-Vérifier qu'il correspond au groupe propriétaire du socket :
+Sur la VM Linux, récupérer le GID réel du socket Docker :
 
 ```bash
 stat -c '%g' /var/run/docker.sock
 ```
 
-Renseigner le GID du socket dans la variable `DOCKER_GID` du fichier `.env`.
-Cette variable est obligatoire pour la configuration Docker Compose.
+Renseigner cette valeur dans la variable `DOCKER_GID` du fichier `.env`.
 
-Les workflows GitHub Actions récupèrent automatiquement le GID du socket Docker.
+Les membres disposant déjà d'un fichier `.env` doivent également
+y ajouter cette variable, sans écraser leurs paramètres existants.
+
+Les workflows GitHub Actions utilisent la valeur par défaut
+définie dans `.env.example`.
 
 ### Vérification sur la VM
 

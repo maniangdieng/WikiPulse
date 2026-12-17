@@ -33,8 +33,11 @@ def executer_dans(conteneur: str, commande: list[str]) -> None:
     """Exécuter une commande dans un conteneur existant."""
     import docker
 
-    with docker.from_env() as client:
+    client = docker.from_env()
+    try:
         resultat = client.containers.get(conteneur).exec_run(commande)
+    finally:
+        client.close()
 
     logging.getLogger(__name__).info(
         "%s", resultat.output.decode("utf-8", "replace")

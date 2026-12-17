@@ -67,6 +67,5 @@ jobs:
       - name: Configuration Docker Compose
         run: |
           cp .env.example .env
-          export DOCKER_GID="$(stat -c '%g' /var/run/docker.sock)"
           COMPOSE_PROFILES=tout docker compose config --quiet
           echo "docker-compose : configuration valide"
