@@ -16,6 +16,7 @@ x-spark: &spark
     - ./common:/opt/wikipulse/common:ro
     - ./spark:/opt/wikipulse/spark:ro
     - ./sql:/opt/wikipulse/sql:ro
+    - ./serving:/opt/wikipulse/serving:ro
     - ./infra/spark:/opt/wikipulse/infra/spark:ro
   logging:
     driver: json-file
@@ -56,6 +57,8 @@ services:
       SPARK_WORKER_MEMORY: 1g
       SPARK_WORKER_CORES: "2"
       PSEUDO_SALT: ${PSEUDO_SALT:-}           # pseudonymisation silver (#16), lue par pilote et exécuteurs
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:?à renseigner dans .env}   # écriture streaming → Elasticsearch (#22)
+      STREAMING_SORTIE: ${STREAMING_SORTIE:-console}                  # console (essai) ou elasticsearch
     ports:
       - "127.0.0.1:8081:8081"           # interface web du worker
     depends_on:
