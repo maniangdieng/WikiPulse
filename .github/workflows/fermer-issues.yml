@@ -1,0 +1,44 @@
+# Ferme une issue dès que toutes ses cases à cocher sont cochées (travail à faire, critères
+# d'acceptation et mises à jour). Complète la fermeture par « Closes #N » dans une PR fusionnée.
+# Une issue fermée à tort se rouvre d'un clic : il suffit de décocher la case concernée.
+# Lancement manuel (onglet Actions) : passe en revue toutes les issues ouvertes.
+name: Fermeture des issues terminées
+
+on:
+  issues:
+    types: [edited]
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  fermer:
+    name: Fermer les issues dont toutes les cases sont cochées
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Vérifier les cases et fermer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMERO: ${{ github.event.issue.number }}
+        run: |
+          # Le texte de l'issue est relu avec gh, jamais injecté dans le script.
+          if [ -n "$NUMERO" ]; then
+            numeros="$NUMERO"
+          else
+            numeros=$(gh issue list --state open --limit 500 --json number --jq '.[].number')
+          fi
+          for n in $numeros; do
+            etat=$(gh issue view "$n" --json state --jq .state)
+            [ "$etat" = "OPEN" ] || continue
+            corps=$(gh issue view "$n" --json body --jq .body)
+            faites=$(printf '%s\n' "$corps" | grep -cE '^[[:space:]]*[-*] \[[xX]\]' || true)
+            restantes=$(printf '%s\n' "$corps" | grep -cE '^[[:space:]]*[-*] \[ \]' || true)
+            echo "#$n : $faites cochée(s), $restantes restante(s)"
+            if [ "$faites" -gt 0 ] && [ "$restantes" -eq 0 ]; then
+              gh issue close "$n" --reason completed \
+                --comment "Fermée automatiquement : les $faites cases de l'issue sont cochées. Si un point n'est pas terminé, décochez-le et rouvrez l'issue."
+            fi
+          done
