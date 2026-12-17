@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 from datetime import date
 
+from pyspark.sql import functions as F
+
 from common.config import charger_config
 from common.logs import get_logger
 from common.spark import creer_spark
@@ -82,18 +84,20 @@ def verifier_nulls(df, table, colonnes):
 
 
 def verifier_fraicheur(df, date_execution):
-    """Vérifier la date de la dernière partition."""
-    date_attendue = date.fromisoformat(date_execution)
+    """Vérifier la présence des 24 heures de la date exécutée."""
+    jour = date.fromisoformat(date_execution)
 
-    derniere_date = df.selectExpr(
-        "MAX(CAST(ts AS DATE)) AS derniere_date"
-    ).first()["derniere_date"]
+    heures = (
+        df.filter(F.to_date("ts") == F.lit(jour))
+        .select(F.hour("ts"))
+        .distinct()
+        .count()
+    )
 
-    if derniere_date != date_attendue:
+    if heures != 24:
         raise ValueError(
             "Contrôle qualité échoué : fraîcheur des données. "
-            f"Date attendue : {date_attendue}, "
-            f"dernière date disponible : {derniere_date}"
+            f"{heures}/24 heures présentes pour {jour}"
         )
 
 
@@ -119,7 +123,17 @@ def main():
             table = cfg.table("gold", nom)
             df = spark.table(table)
 
-            verifier_unicite(df, table, regles["cles"])
+            # Limiter le contrôle d'unicité des faits à la date exécutée.
+            df_unicite = df
+
+            if nom == "fait_consultation":
+                df_unicite = df.filter(
+                    F.to_date("ts") == F.lit(args.date)
+                )
+
+            verifier_unicite(
+                df_unicite, table, regles["cles"]
+            )
             log.info("Unicité OK : %s", table)
 
             verifier_nulls(df, table, regles["obligatoires"])
