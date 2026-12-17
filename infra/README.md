@@ -116,3 +116,71 @@ depuis le dossier du dépôt (`cd /mnt/c/Users/<vous>/…/WikiPulse`).
   Sur la VM Oracle (Linux), le rendre permanent :
   `echo 'vm.max_map_count=262144' | sudo tee /etc/sysctl.d/99-elasticsearch.conf && sudo sysctl --system`
 - Les fins de ligne sont forcées en LF par `.gitattributes` : ne pas désactiver ce réglage.
+
+## 6. Orchestration Airflow (#25)
+
+### Interface web
+
+- Airflow : `http://127.0.0.1:8085` depuis la machine hôte.
+- Port interne du conteneur : 8080.
+- Le port externe 8085 évite le conflit avec l'interface Spark Master (8080).
+- Le healthcheck conserve le port interne 8080.
+
+### Exécution des jobs Spark
+
+Airflow utilise LocalExecutor et pilote le conteneur existant
+`wikipulse-spark-worker` via le SDK Docker et le socket `/var/run/docker.sock`.
+
+Cette architecture évite d'installer une seconde instance de Spark dans Airflow
+et respecte le principe de mutualisation des ressources de la VM.
+
+### Configuration du groupe Docker
+
+Sur la VM Linux, récupérer le GID du groupe Docker :
+
+```bash
+getent group docker | cut -d: -f3
+```
+
+Vérifier qu'il correspond au groupe propriétaire du socket :
+
+```bash
+stat -c '%g' /var/run/docker.sock
+```
+
+Renseigner le GID du socket dans la variable `DOCKER_GID` du fichier `.env`.
+Cette variable est obligatoire pour la configuration Docker Compose.
+
+Les workflows GitHub Actions récupèrent automatiquement le GID du socket Docker.
+
+### Vérification sur la VM
+
+Après le démarrage des services, vérifier l'accès au SDK Docker :
+
+```bash
+docker compose exec airflow-scheduler python -c "import docker; print(docker.from_env().ping())"
+```
+
+Résultat attendu : `True`.
+
+Si le module `docker` est absent, ajouter dans l'environnement Airflow
+`_PIP_ADDITIONAL_REQUIREMENTS: "docker==7.1.0"` puis recréer les services concernés.
+
+### Sécurité
+
+Le montage du socket Docker donne aux conteneurs Airflow un contrôle étendu
+sur Docker et potentiellement sur la machine hôte.
+
+Ce choix est réservé à la VM dédiée au projet, dans un environnement fermé
+et administré par des utilisateurs de confiance. L'accès à Airflow et la
+modification des DAG doivent être strictement contrôlés.
+
+Ce choix d'architecture et ses implications doivent être documentés dans le rapport.
+
+### Travail restant
+
+- Adapter la tâche d'ingestion Pageviews après résolution de #11.
+- Ajouter le chargement Elasticsearch après résolution de #28.
+- Intégrer les contrôles qualité de #26.
+- Valider le SDK Docker, les permissions du socket et l'exécution des jobs sur la VM.
+- Exécuter le backfill du 1er au 21 novembre 2026 et capturer le graphe du DAG.

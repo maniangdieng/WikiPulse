@@ -7,8 +7,13 @@ from datetime import timedelta
 
 import pendulum
 from airflow.operators.bash import BashOperator
+from airflow.operators.python import PythonOperator
 
 from airflow import DAG
+
+WORKER = "wikipulse-spark-worker"
+SUBMIT = "/opt/spark/bin/spark-submit"
+JOBS = "/opt/wikipulse/spark/batch"
 
 
 def alerte_echec(context):
@@ -21,6 +26,36 @@ def alerte_echec(context):
         ti.task_id,
         ti.run_id,
         context.get("exception"),
+    )
+
+
+def executer_dans(conteneur: str, commande: list[str]) -> None:
+    """Exécuter une commande dans un conteneur existant."""
+    import docker
+
+    with docker.from_env() as client:
+        resultat = client.containers.get(conteneur).exec_run(commande)
+
+    logging.getLogger(__name__).info(
+        "%s", resultat.output.decode("utf-8", "replace")
+    )
+
+    if resultat.exit_code != 0:
+        raise RuntimeError(
+            f"{' '.join(commande)} : "
+            f"code {resultat.exit_code} dans {conteneur}"
+        )
+
+
+def tache_spark(task_id: str, script: str) -> PythonOperator:
+    """Créer une tâche Spark exécutée dans le worker existant."""
+    return PythonOperator(
+        task_id=task_id,
+        python_callable=executer_dans,
+        op_args=[
+            WORKER,
+            [SUBMIT, f"{JOBS}/{script}", "--date", "{{ ds }}"],
+        ],
     )
 
 
@@ -41,6 +76,7 @@ with DAG(
     tags=["wikipulse", "batch"],
 ) as dag:
 
+    # À adapter après résolution de l'ingestion WebHDFS (#11).
     ingestion = BashOperator(
         task_id="ingestion_pageviews",
         bash_command=(
@@ -49,31 +85,19 @@ with DAG(
         ),
     )
 
-    bronze = BashOperator(
-        task_id="chargement_bronze",
-        bash_command=(
-            "/opt/spark/bin/spark-submit "
-            "/opt/wikipulse/spark/batch/load_bronze_pageviews.py "
-            "--date {{ ds }}"
-        ),
+    bronze = tache_spark(
+        "chargement_bronze",
+        "load_bronze_pageviews.py",
     )
 
-    silver = BashOperator(
-        task_id="transformation_silver",
-        bash_command=(
-            "/opt/spark/bin/spark-submit "
-            "/opt/wikipulse/spark/batch/silver_pageviews.py "
-            "--date {{ ds }}"
-        ),
+    silver = tache_spark(
+        "transformation_silver",
+        "silver_pageviews.py",
     )
 
-    gold = BashOperator(
-        task_id="transformation_gold",
-        bash_command=(
-            "/opt/spark/bin/spark-submit "
-            "/opt/wikipulse/spark/batch/silver_to_gold.py "
-            "--date {{ ds }}"
-        ),
+    gold = tache_spark(
+        "transformation_gold",
+        "silver_to_gold.py",
     )
 
     ingestion >> bronze >> silver >> gold
