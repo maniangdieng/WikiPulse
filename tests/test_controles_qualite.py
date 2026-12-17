@@ -4,30 +4,17 @@ from datetime import datetime
 
 import pytest
 
-from common.spark import creer_spark
 from spark.batch.controles_qualite import (
     verifier_fraicheur,
     verifier_nulls,
     verifier_unicite,
 )
 
-
-@pytest.fixture(scope="module")
-def session_spark():
-    """Créer une session Spark locale pour les tests."""
-    spark = creer_spark(
-        "test_controles_qualite",
-        iceberg=False,
-        master="local[2]",
-    )
-
-    yield spark
-
-    spark.stop()
+pytestmark = pytest.mark.spark
 
 
-def test_unicite_valide(session_spark):
-    df = session_spark.createDataFrame(
+def test_unicite_valide(spark):
+    df = spark.createDataFrame(
         [(1,), (2,), (3,)],
         ["id_wiki"],
     )
@@ -35,8 +22,8 @@ def test_unicite_valide(session_spark):
     verifier_unicite(df, "dim_wiki", ["id_wiki"])
 
 
-def test_unicite_doublon(session_spark):
-    df = session_spark.createDataFrame(
+def test_unicite_doublon(spark):
+    df = spark.createDataFrame(
         [(1,), (1,), (2,)],
         ["id_wiki"],
     )
@@ -45,8 +32,8 @@ def test_unicite_doublon(session_spark):
         verifier_unicite(df, "dim_wiki", ["id_wiki"])
 
 
-def test_nulls_valide(session_spark):
-    df = session_spark.createDataFrame(
+def test_nulls_valide(spark):
+    df = spark.createDataFrame(
         [(1, "frwiki"), (2, "enwiki")],
         ["id_wiki", "wiki"],
     )
@@ -54,8 +41,8 @@ def test_nulls_valide(session_spark):
     verifier_nulls(df, "dim_wiki", ["id_wiki", "wiki"])
 
 
-def test_nulls_detectes(session_spark):
-    df = session_spark.createDataFrame(
+def test_nulls_detectes(spark):
+    df = spark.createDataFrame(
         [(1, "frwiki"), (2, None)],
         ["id_wiki", "wiki"],
     )
@@ -64,8 +51,8 @@ def test_nulls_detectes(session_spark):
         verifier_nulls(df, "dim_wiki", ["id_wiki", "wiki"])
 
 
-def test_fraicheur_valide(session_spark):
-    df = session_spark.createDataFrame(
+def test_fraicheur_valide(spark):
+    df = spark.createDataFrame(
         [(datetime(2026, 11, 15, 10),)],
         ["ts"],
     )
@@ -73,8 +60,8 @@ def test_fraicheur_valide(session_spark):
     verifier_fraicheur(df, "2026-11-15")
 
 
-def test_fraicheur_invalide(session_spark):
-    df = session_spark.createDataFrame(
+def test_fraicheur_invalide(spark):
+    df = spark.createDataFrame(
         [(datetime(2026, 11, 14, 10),)],
         ["ts"],
     )
@@ -83,8 +70,8 @@ def test_fraicheur_invalide(session_spark):
         verifier_fraicheur(df, "2026-11-15")
 
 
-def test_fraicheur_table_vide(session_spark):
-    df = session_spark.createDataFrame(
+def test_fraicheur_table_vide(spark):
+    df = spark.createDataFrame(
         [],
         "ts TIMESTAMP",
     )
