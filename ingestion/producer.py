@@ -1,12 +1,12 @@
 """Producteur EventStreams Wikimedia -> Kafka (topic wiki.recentchange).
 
-Se connecte au flux public SSE `https://stream.wikimedia.org/v2/stream/recentchange`,
-filtre les wikis suivis (`WIKIS_SUIVIS`), retire les champs sensibles
-(`CHAMPS_RETIRES`), pseudonymise `user` (HMAC-SHA256 via `common.pseudonymize`),
-puis publie dans Kafka avec une clé de partition = `wiki`.
+Se connecte au flux public SSE recentchange, filtre les wikis suivis,
+retire les champs sensibles et pseudonymise le champ user.
 
-Reconnexion automatique en cas de coupure réseau, avec reprise via l'en-tête
-SSE `Last-Event-ID` (le dernier identifiant traité est mémorisé dans un fichier).
+La clé de partition wiki:titre répartit les événements entre les partitions
+tout en conservant l'ordre par page.
+
+Reconnexion automatique avec reprise via Last-Event-ID.
 """
 
 from __future__ import annotations
@@ -38,6 +38,8 @@ STREAM_URL = "https://stream.wikimedia.org/v2/stream/recentchange"
 USER_AGENT = "WikiPulse/1.0 (https://github.com/maniangdieng/WikiPulse)"
 RECONNECT_DELAY_S = 5
 REQUEST_TIMEOUT_S = 60
+SAUVEGARDE_INTERVALLE_S = 10
+
 ARCHIVE_ROOT = Path(os.environ.get("ARCHIVE_ROOT", "/app/archive"))
 LAST_SEND_FILE = ARCHIVE_ROOT / "_last_send.txt"
 LAST_EVENT_ID_FILE = ARCHIVE_ROOT / "_producer_last_event_id.txt"
@@ -46,24 +48,27 @@ logger = get_logger(__name__)
 
 
 def cle_partition(evenement: dict[str, Any]) -> bytes:
-    """Clé de partition Kafka : le wiki (ex. b'frwiki')."""
-    return str(evenement.get("wiki") or "unknown").encode("utf-8")
+    """Clé wiki:titre : répartition équilibrée et ordre par page."""
+    return f"{evenement.get('wiki')}:{evenement.get('title', '')}".encode()
 
 
 def nettoyer(evenement: dict[str, Any]) -> dict[str, Any]:
-    """Retire les champs sensibles et remplace `user` par `user_hash`."""
+    """Retire les champs sensibles et remplace user par user_hash."""
     user = evenement.get("user")
+
     for champ in CHAMPS_RETIRES:
         evenement.pop(champ, None)
+
     if user is not None:
         evenement["user_hash"] = pseudonymiser(user)
     else:
         evenement["user_hash"] = None
+
     return evenement
 
 
 def _on_send_error(exc: KafkaError) -> None:
-    """Callback appelé par KafkaProducer quand un envoi échoue (asynchrone)."""
+    """Journalise les erreurs asynchrones de publication."""
     logger.error("Échec d'envoi Kafka : %s", exc)
 
 
@@ -76,24 +81,22 @@ def construire_producteur(bootstrap: str) -> KafkaProducer:
         retries=5,
         linger_ms=50,
         request_timeout_ms=30000,
+        max_block_ms=2000,
     )
 
 
 def lire_dernier_id() -> str | None:
-    """Relit le dernier identifiant SSE traité (None au premier démarrage)."""
+    """Relit le dernier identifiant SSE traité."""
     try:
         valeur = LAST_EVENT_ID_FILE.read_text(encoding="utf-8").strip()
     except OSError:
         return None
+
     return valeur or None
 
 
 def ecrire_dernier_id(event_id: str) -> None:
-    """Mémorise le dernier identifiant SSE traité, pour reprendre après coupure.
-
-    Écriture atomique (fichier temporaire puis remplacement) pour éviter
-    un fichier tronqué si le conteneur s'arrête pendant l'écriture.
-    """
+    """Mémorise atomiquement le dernier identifiant SSE traité."""
     try:
         LAST_EVENT_ID_FILE.parent.mkdir(parents=True, exist_ok=True)
         tmp = LAST_EVENT_ID_FILE.with_suffix(".tmp")
@@ -103,33 +106,57 @@ def ecrire_dernier_id(event_id: str) -> None:
         logger.warning("Impossible d'écrire %s : %s", LAST_EVENT_ID_FILE, exc)
 
 
+def sauvegarder_position(
+    producer: KafkaProducer,
+    dernier_id: str | None,
+) -> None:
+    """Vide les envois Kafka avant de sauvegarder la position SSE."""
+    if not dernier_id:
+        return
+
+    producer.flush(timeout=10)
+    ecrire_dernier_id(dernier_id)
+
+
 def collecter(producer: KafkaProducer, stop: dict[str, bool]) -> None:
-    """Boucle de lecture SSE avec reconnexion automatique et reprise Last-Event-ID."""
+    """Boucle SSE avec reconnexion et sauvegarde périodique."""
     envoyes = 0
     dernier_log = time.monotonic()
 
     while not stop["flag"]:
         response = None
+        dernier_id = lire_dernier_id()
+        derniere_sauvegarde = time.monotonic()
+
         try:
-            # Relu à chaque tentative : on reprend là où on s'était arrêté.
-            headers = {"Accept": "text/event-stream", "User-Agent": USER_AGENT}
-            dernier_id = lire_dernier_id()
+            headers = {
+                "Accept": "text/event-stream",
+                "User-Agent": USER_AGENT,
+            }
+
             if dernier_id:
                 headers["Last-Event-ID"] = dernier_id
                 logger.info("Reprise depuis Last-Event-ID=%s", dernier_id)
 
             logger.info("Connexion à %s", STREAM_URL)
+
             response = requests.get(
-                STREAM_URL, stream=True, headers=headers, timeout=REQUEST_TIMEOUT_S
+                STREAM_URL,
+                stream=True,
+                headers=headers,
+                timeout=REQUEST_TIMEOUT_S,
             )
+
             response.raise_for_status()
             client = sseclient.SSEClient(response)
 
             for msg in client.events():
                 if stop["flag"]:
                     break
+
                 if not msg.data or msg.data.startswith(":"):
                     continue
+
                 try:
                     evenement = json.loads(msg.data)
                 except json.JSONDecodeError:
@@ -138,29 +165,53 @@ def collecter(producer: KafkaProducer, stop: dict[str, bool]) -> None:
 
                 if evenement.get("wiki") in WIKIS_SUIVIS:
                     evenement = nettoyer(evenement)
+
                     producer.send(
                         TOPIC_RECENTCHANGE,
                         key=cle_partition(evenement),
                         value=evenement,
                     ).add_errback(_on_send_error)
+
                     envoyes += 1
                     LAST_SEND_FILE.parent.mkdir(parents=True, exist_ok=True)
                     LAST_SEND_FILE.touch()
 
-                # On mémorise l'id même pour les wikis non suivis : sinon,
-                # après une coupure, on rejouerait tous les événements filtrés.
                 if msg.id:
-                    ecrire_dernier_id(msg.id)
+                    dernier_id = msg.id
 
                 maintenant = time.monotonic()
+
+                if maintenant - derniere_sauvegarde >= SAUVEGARDE_INTERVALLE_S:
+                    sauvegarder_position(producer, dernier_id)
+                    derniere_sauvegarde = maintenant
+
                 if maintenant - dernier_log >= 60:
-                    logger.info("%d messages publiés dans %s", envoyes, TOPIC_RECENTCHANGE)
+                    logger.info(
+                        "%d messages publiés dans %s",
+                        envoyes,
+                        TOPIC_RECENTCHANGE,
+                    )
                     dernier_log = maintenant
 
+            sauvegarder_position(producer, dernier_id)
+
         except requests.RequestException as exc:
-            logger.warning("Flux interrompu (%s) — reconnexion dans %ds", exc, RECONNECT_DELAY_S)
+            logger.warning(
+                "Flux interrompu (%s) — reconnexion dans %ds",
+                exc,
+                RECONNECT_DELAY_S,
+            )
+
+        except KafkaError as exc:
+            logger.warning(
+                "Kafka indisponible (%s) — nouvelle tentative dans %ds",
+                exc,
+                RECONNECT_DELAY_S,
+            )
+
         except Exception as exc:
             logger.exception("Erreur inattendue : %s", exc)
+
         finally:
             if response is not None:
                 response.close()
@@ -172,6 +223,7 @@ def collecter(producer: KafkaProducer, stop: dict[str, bool]) -> None:
 def main() -> int:
     config = charger_config()
     sel_pseudonymisation()
+
     producer = construire_producteur(config.kafka_bootstrap)
 
     stop = {"flag": False}
@@ -185,10 +237,20 @@ def main() -> int:
 
     try:
         collecter(producer, stop)
+
     finally:
-        producer.flush(timeout=10)
-        producer.close()
+        try:
+            producer.flush(timeout=10)
+        except KafkaError as exc:
+            logger.warning("Flush Kafka impossible : %s", exc)
+
+        try:
+            producer.close(timeout=5)
+        except KafkaError as exc:
+            logger.warning("Fermeture Kafka impossible : %s", exc)
+
         logger.info("Producteur Kafka fermé.")
+
     return 0
 
 

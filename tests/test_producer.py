@@ -1,3 +1,5 @@
+"""Tests unitaires du producteur Kafka EventStreams (issue #13)."""
+
 from __future__ import annotations
 
 import ingestion.producer as producer_module
@@ -22,7 +24,27 @@ def test_nettoyer_sans_user():
 
 
 def test_cle_partition_wiki():
-    assert cle_partition({"wiki": "frwiki"}) == b"frwiki"
+    assert cle_partition({"wiki": "frwiki", "title": "Dakar"}) == b"frwiki:Dakar"
+
+
+def test_cle_partition_pages_differentes():
+    assert cle_partition(
+        {"wiki": "frwiki", "title": "Dakar"}
+    ) != cle_partition(
+        {"wiki": "frwiki", "title": "Senegal"}
+    )
+
+
+def test_cle_partition_wikis_differents():
+    assert cle_partition(
+        {"wiki": "frwiki", "title": "Dakar"}
+    ) != cle_partition(
+        {"wiki": "enwiki", "title": "Dakar"}
+    )
+
+
+def test_cle_partition_sans_titre():
+    assert cle_partition({"wiki": "frwiki"}) == b"frwiki:"
 
 
 def test_lire_dernier_id_sans_fichier(tmp_path, monkeypatch):
