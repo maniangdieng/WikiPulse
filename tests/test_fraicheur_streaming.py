@@ -46,7 +46,9 @@ def test_streaming_sans_retard():
 
 
 @patch("common.fraicheur_streaming.requests.post")
-def test_document_elasticsearch(mock_post):
+def test_document_elasticsearch(mock_post, monkeypatch):
+    monkeypatch.setenv("ELASTIC_PASSWORD", "test")
+
     reponse = Mock()
     reponse.json.return_value = {
         "hits": {
@@ -66,6 +68,8 @@ def test_document_elasticsearch(mock_post):
     mock_post.assert_called_once()
     reponse.raise_for_status.assert_called_once()
 
+    assert mock_post.call_args.kwargs["auth"] == ("elastic", "test")
+
     requete = mock_post.call_args.kwargs["json"]
     assert requete["query"]["term"]["indicateur"] == "ind1"
     assert requete["sort"] == [
@@ -74,7 +78,9 @@ def test_document_elasticsearch(mock_post):
 
 
 @patch("common.fraicheur_streaming.requests.post")
-def test_elasticsearch_vide(mock_post):
+def test_elasticsearch_vide(mock_post, monkeypatch):
+    monkeypatch.setenv("ELASTIC_PASSWORD", "test")
+
     reponse = Mock()
     reponse.json.return_value = {
         "hits": {"hits": []}
@@ -86,7 +92,9 @@ def test_elasticsearch_vide(mock_post):
 
 
 @patch("common.fraicheur_streaming.requests.post")
-def test_elasticsearch_indisponible(mock_post):
+def test_elasticsearch_indisponible(mock_post, monkeypatch):
+    monkeypatch.setenv("ELASTIC_PASSWORD", "test")
+
     mock_post.side_effect = requests.exceptions.ConnectionError(
         "Elasticsearch indisponible"
     )

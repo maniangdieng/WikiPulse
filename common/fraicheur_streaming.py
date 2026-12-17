@@ -1,5 +1,6 @@
 """Contrôle de fraîcheur des indicateurs du streaming (issue #27)."""
 
+import os
 from datetime import UTC, datetime
 
 import requests
@@ -29,6 +30,7 @@ def dernier_horodatage():
     reponse = requests.post(
         f"{cfg.elasticsearch_url.rstrip('/')}/{ALIAS_TEMPS_REEL}/_search",
         json=requete,
+        auth=("elastic", os.environ["ELASTIC_PASSWORD"]),
         timeout=10,
     )
 
