@@ -49,3 +49,27 @@ Après le chargement bronze de J (et de J+1 pour les événements en retard), de
 
 Les tables sont dans `sql/silver.sql`. `PSEUDO_SALT` doit être renseigné dans `.env`. À planifier
 après le bronze de J+1 ; le job peut être relancé sans doublon.
+
+## Flux → silver (#14)
+
+Job continu : Kafka (`wiki.recentchange`, événements déjà pseudonymisés par le producteur) →
+`lake.silver.recentchange`. C'est l'archive du flux qui sert d'historique à l'indicateur 4 (#23).
+Tables : `sql/silver.sql` (déjà créées pour #16). Depuis `spark-worker` :
+
+```bash
+/opt/spark/bin/spark-submit --conf spark.cores.max=1 --conf spark.executor.memory=512m \
+  /opt/wikipulse/spark/streaming/flux_silver.py
+```
+
+- Mêmes règles que #16 : 7 wikis suivis, `title` seulement pour le namespace 0, événements sans
+  `meta.id`, wiki, type ou heure écartés, un seul événement par `meta.id`. Pas de hachage : `user_hash`
+  arrive déjà haché de Kafka.
+- Redémarrage sans doublon : checkpoint HDFS `/checkpoints/flux_silver`, et écriture en `MERGE` sur
+  `meta_id` (un lot rejoué n'ajoute rien). C'est une exception voulue à la règle 4 (écrasement de
+  partition) : un job continu ne peut pas réécrire la journée en cours. Le silver batch (#16) peut
+  toujours réécrire un jour entier ensuite.
+- Un micro-lot par minute (profil léger). Pour changer `SHUFFLE_PARTITIONS` : supprimer le checkpoint.
+- Mémoire : le worker n'a que 1 Go d'exécuteurs, que le job des indicateurs (#22) utilise déjà.
+  Vérifier avec `docker stats` que les deux applications tiennent ensemble, sinon réduire
+  `spark.executor.memory` de l'une des deux.
+
