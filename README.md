@@ -26,6 +26,9 @@ Tout tourne dans Docker Compose, derrière un seul point d'entrée HTTPS (Caddy)
 [`docs/fiche-cadrage-G3-T3-v2.pdf`](docs/fiche-cadrage-G3-T3-v2.pdf) (corrigée après le retour de
 l'enseignante : [`docs/retour-cadrage.md`](docs/retour-cadrage.md)).
 
+**Période batch retenue : 14 jours, du 1er au 14 novembre 2026** (≈ 14,7 Go de fichiers bruts compressés,
+estimation). Mesures et justification : [`docs/rapport/mesures-batch.md`](docs/rapport/mesures-batch.md).
+
 ## Démarrage local
 
 Prérequis : Docker avec Compose v2.20 ou plus (sous Windows : dans WSL 2), `make`, Python 3.12 et
