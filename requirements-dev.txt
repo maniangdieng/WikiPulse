@@ -1,4 +1,6 @@
 # Outils de développement et de test (installés aussi par la CI)
 -r requirements.txt
+-r api/requirements.txt
 pytest==9.2.0
 ruff==0.17.6
+httpx==0.29.0   # requis par TestClient de FastAPI (tests/test_api.py)

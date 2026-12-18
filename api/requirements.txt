@@ -1,0 +1,4 @@
+# Dépendances de l'API (versions figées). Le client Elasticsearch est le même que celui du reste du projet.
+fastapi==0.168.3
+uvicorn==0.58.0
+elasticsearch==8.19.3
