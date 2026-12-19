@@ -49,3 +49,5 @@ erDiagram
   Deux valeurs différentes pourraient avoir le même hash 64 bits ; pour quelques millions de pages le risque est négligeable.
 - **Partitionnement** : `days(ts)` sur le fait (partitionnement caché Iceberg), un jour réécrit sans toucher aux autres.
 - **Idempotence** : le fait est réécrit pour le jour demandé ; les dimensions n'ajoutent que les clés absentes.
+
+`lake.gold.top_pages_jour` (hors étoile) : les 100 pages les plus vues par wiki et par jour, écrites par le même job et lues par la requête 1 de `sql/analytique.sql` (#19).
