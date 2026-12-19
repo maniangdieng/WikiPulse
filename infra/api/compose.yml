@@ -1,8 +1,36 @@
 # API FastAPI : 3 indicateurs + /health (plafond 0,1 Go)
 # Responsable : @MameDiarra-D — issue #29
-# Profil(s) : restitution   (ajouter aussi le profil « tout » à chaque service)
+# Profil(s) : restitution   (+ « tout »)
 #
-# Fichier à compléter dans l'issue. Copier le modèle de service de infra/README.md §3.
-# Tant qu'il ne contient aucun service, Compose l'ignore.
+# En production, Caddy (#31) route /api vers api:8000 en retirant le préfixe (handle_path /api/*)
+# et .env contient API_ROOT_PATH=/api pour que la documentation /api/docs fonctionne.
 
-services: {}
+services:
+  api:
+    build:
+      context: .
+      dockerfile: infra/api/Dockerfile
+    container_name: wikipulse-api
+    profiles: [restitution, tout]
+    restart: unless-stopped
+    mem_limit: 100m
+    environment:
+      TZ: UTC
+      ELASTICSEARCH_URL: http://elasticsearch:9200
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:?à renseigner dans .env}
+      API_ROOT_PATH: ${API_ROOT_PATH:-}
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"   # local seulement ; en production, retirer et passer par Caddy
+    healthcheck:
+      # python est dans l'image, curl non
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
