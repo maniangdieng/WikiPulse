@@ -45,10 +45,13 @@ def creer_spark(
     iceberg: bool = True,
     master: str | None = None,
     cfg: Config | None = None,
+    conf: dict[str, str] | None = None,
 ):
     """SparkSession pour un job WikiPulse.
 
     - iceberg=False : session simple, sans catalogue (tests unitaires, essais locaux).
+    - conf : options Spark supplémentaires (par exemple les plafonds de ressources d'un job streaming
+      qui doit cohabiter avec un autre sur le worker).
     - master : par défaut celui de la configuration (cluster Docker) ; "local[*]" pour un essai.
     - Les jars Iceberg sont fournis par l'image Spark. Hors de cette image (essai local avec
       Iceberg), définir SPARK_TELECHARGER_JARS=1 pour les télécharger via spark.jars.packages
@@ -67,4 +70,6 @@ def creer_spark(
             builder = builder.config("spark.jars.packages", ICEBERG_RUNTIME)
         for cle, valeur in options_iceberg(cfg).items():
             builder = builder.config(cle, valeur)
+    for cle, valeur in (conf or {}).items():
+        builder = builder.config(cle, valeur)
     return builder.getOrCreate()

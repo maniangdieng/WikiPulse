@@ -5,6 +5,7 @@ import pytest
 
 from spark.streaming.flux_silver import (
     COLONNES_SILVER,
+    RESSOURCES,
     nettoyer_evenements,
     requete_fusion,
     separer_valides,
@@ -94,3 +95,17 @@ def test_requete_fusion_n_insere_que_les_nouveaux():
     assert "t.ts >= TIMESTAMP '2026-12-12 10:00:00'" in sql
     assert "WHEN NOT MATCHED THEN INSERT *" in sql
     assert "UPDATE" not in sql  # un doublon ne modifie jamais la ligne existante
+
+
+def test_ressources_compatibles_avec_le_job_des_indicateurs():
+    # le worker a 1 Go d'exécuteurs : deux jobs de 512 Mo et 1 cœur chacun y tiennent ensemble
+    assert RESSOURCES == {"spark.cores.max": "1", "spark.executor.memory": "512m"}
+
+
+@pytest.mark.spark
+def test_creer_spark_applique_les_options_supplementaires():
+    from common.spark import creer_spark
+
+    session = creer_spark("essai", iceberg=False, master="local[1]", conf={"spark.wikipulse.essai": "ok"})
+
+    assert session.conf.get("spark.wikipulse.essai") == "ok"

@@ -26,9 +26,14 @@ from common.config import TOPIC_RECENTCHANGE, WIKIS_SUIVIS, charger_config
 from common.logs import get_logger
 from common.spark import creer_spark
 
-INTERVALLE = "1 minute"  # profil léger : un micro-lot par minute
+# Un lot toutes les 5 min : un commit Iceberg par lot, donc 5 fois moins de petits fichiers et de
+# snapshots qu'à 1 min, et un MERGE qui ralentit moins vite. Ce silver est un historique, pas une vue live.
+INTERVALLE = "5 minutes"
 SHUFFLE_PARTITIONS = 8  # figé par le checkpoint (voir docs/conventions.md)
 NOM_JOB = "flux_silver"  # checkpoint : /checkpoints/flux_silver
+# Le worker n'a que 1 Go d'exécuteurs : ce job et celui des indicateurs (#22) en prennent 512 Mo et
+# 1 cœur chacun, sinon le second reste sans ressources.
+RESSOURCES = {"spark.cores.max": "1", "spark.executor.memory": "512m"}
 
 COLONNES_SILVER = ["ts", "wiki", "type", "namespace", "title", "bot", "user_hash", "meta_id"]
 
@@ -114,7 +119,7 @@ def ecrire_lot(table: str, log):
 def main() -> None:
     cfg = charger_config()
     log = get_logger(NOM_JOB)
-    spark = creer_spark(NOM_JOB, cfg=cfg)
+    spark = creer_spark(NOM_JOB, cfg=cfg, conf=RESSOURCES)
     spark.conf.set("spark.sql.shuffle.partitions", str(SHUFFLE_PARTITIONS))
     spark.sparkContext.setLogLevel("WARN")
 

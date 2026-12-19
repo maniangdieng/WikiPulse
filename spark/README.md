@@ -59,8 +59,7 @@ Tables : `sql/silver.sql` (déjà créées pour #16). Le job se lance depuis `sp
 ```bash
 docker exec -d -e KAFKA_BOOTSTRAP=kafka:29092 wikipulse-spark-worker sh -c \
   "/opt/spark/bin/spark-submit --packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.1.4 \
-   --conf spark.jars.ivy=/tmp/.ivy2 --conf spark.cores.max=1 --conf spark.executor.memory=512m \
-   /opt/wikipulse/spark/streaming/flux_silver.py > /tmp/flux_silver.log 2>&1"
+   --conf spark.jars.ivy=/tmp/.ivy2 /opt/wikipulse/spark/streaming/flux_silver.py > /tmp/flux_silver.log 2>&1"
 docker exec wikipulse-spark-worker grep -E "lot [0-9]+|ERROR" /tmp/flux_silver.log   # après 4-6 min
 ```
 
@@ -76,9 +75,13 @@ téléchargé au premier lancement). Le premier micro-lot apparaît 4 à 6 min a
   `meta_id` (un lot rejoué n'ajoute rien). C'est une exception voulue à la règle 4 (écrasement de
   partition) : un job continu ne peut pas réécrire la journée en cours. Le silver batch (#16) peut
   toujours réécrire un jour entier ensuite.
-- Un micro-lot par minute (profil léger). Sur un portable, un lot peut dépasser 1 minute (le `MERGE`
-  relit la table) : Spark rattrape ensuite son retard. Pour changer `SHUFFLE_PARTITIONS` : supprimer le checkpoint.
-- Mémoire : le worker n'a que 1 Go d'exécuteurs, que le job des indicateurs (#22) utilise déjà.
-  Vérifier avec `docker stats` que les deux applications tiennent ensemble, sinon réduire
-  `spark.executor.memory` de l'une des deux.
-
+- Un micro-lot toutes les 5 minutes : un commit Iceberg par lot, donc moins de petits fichiers et
+  de snapshots qu'à 1 minute, et un `MERGE` qui ralentit moins vite.
+- Pour changer `SHUFFLE_PARTITIONS` : supprimer le checkpoint.
+- Ressources : le worker n'a que 1 Go d'exécuteurs. Ce job et celui des indicateurs (#22) se limitent
+  eux-mêmes à 1 cœur et 512 Mo (`spark.cores.max`, `spark.executor.memory` dans le code), sinon le
+  second job reste sans ressources. À vérifier avec `docker stats wikipulse-spark-worker` quand les
+  deux tournent (plafond du conteneur : 2,5 Go).
+- Limites connues : le job est lancé à la main (`docker exec -d`), donc il ne repart pas après un
+  redémarrage de la machine (trous dans l'archive) ; et il n'y a ni compaction ni expiration des
+  snapshots Iceberg. Les deux sont à traiter dans des issues séparées.
