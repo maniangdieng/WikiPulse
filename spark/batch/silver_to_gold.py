@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
 
-from pyspark.sql import DataFrame, SparkSession
+from pyspark.sql import DataFrame, SparkSession, Window
 from pyspark.sql import functions as F
 
 from common.config import WIKIS_SUIVIS, charger_config
@@ -87,6 +87,15 @@ def fait_consultation(silver: DataFrame) -> DataFrame:
     )
 
 
+def top_pages(silver: DataFrame, n: int = 100) -> DataFrame:
+    """Les n pages les plus vues de chaque wiki et de chaque jour, tous accès additionnés."""
+    cles = [F.to_date("ts").alias("date"), "wiki", F.col("page_title").alias("titre")]
+    par_page = silver.groupBy(*cles).agg(F.sum("count_views").alias("vues"))
+    # Départage par titre : sans lui, les pages à égalité changent d'une exécution à l'autre.
+    rang = F.row_number().over(Window.partitionBy("date", "wiki").orderBy(F.desc("vues"), "titre"))
+    return par_page.withColumn("r", rang).where(F.col("r") <= n).drop("r")
+
+
 def ajouter_nouvelles(df: DataFrame, table: str, cle: str) -> None:
     """Ajoute à la dimension les lignes dont la clé n'y est pas encore (relance sans doublon)."""
     existantes = df.sparkSession.table(table).select(cle)
@@ -114,6 +123,8 @@ def main() -> None:
 
     fait = cfg.table("gold", "fait_consultation")
     fait_consultation(silver).writeTo(fait).overwrite(du_jour)
+    top = cfg.table("gold", "top_pages_jour")
+    top_pages(silver).writeTo(top).overwrite(F.col("date") == F.lit(jour))
 
     ecrites = spark.table(fait).where(du_jour).count()
     if ecrites != total:

@@ -50,3 +50,13 @@ CREATE TABLE IF NOT EXISTS lake.gold.fait_consultation (
     total_response_size BIGINT
 ) USING iceberg
 PARTITIONED BY (days(ts));
+
+-- Les 100 pages les plus vues par wiki et par jour, calculées une fois par le batch (#19) :
+-- regrouper des millions de pages prend plusieurs minutes, la requête 1 lit cette petite table.
+CREATE TABLE IF NOT EXISTS lake.gold.top_pages_jour (
+    date  DATE,
+    wiki  STRING,
+    titre STRING,
+    vues  BIGINT
+) USING iceberg
+PARTITIONED BY (date);

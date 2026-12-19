@@ -3,8 +3,16 @@
 from datetime import date, datetime
 
 import pytest
+from pyspark.sql import functions as F
 
-from spark.batch.silver_to_gold import dim_acces, dim_page, dim_temps, dim_wiki, fait_consultation
+from spark.batch.silver_to_gold import (
+    dim_acces,
+    dim_page,
+    dim_temps,
+    dim_wiki,
+    fait_consultation,
+    top_pages,
+)
 
 pytestmark = pytest.mark.spark
 H = datetime(2026, 11, 7, 6)  # un samedi
@@ -50,3 +58,20 @@ def test_fait_sans_perte_et_cles_coherentes(spark):
     wikis = {r.id_wiki for r in dim_wiki(spark).collect()}
     assert {r.id_page for r in fait.collect()} <= pages
     assert {r.id_wiki for r in fait.collect()} <= wikis
+
+
+def test_top_pages_additionne_les_acces_et_departage_par_titre(spark):
+    lignes = [
+        (H, "frwiki", "desktop", "Zebre", 4, 1),
+        (H, "frwiki", "desktop", "Dakar", 3, 1),
+        (H, "frwiki", "mobile-web", "Dakar", 3, 1),
+        (H, "frwiki", "desktop", "Abeille", 4, 1),
+        (H, "enwiki", "desktop", "Dakar", 1, 1),
+    ]
+    silver = spark.createDataFrame(lignes, _silver(spark).schema)
+    top = top_pages(silver, n=2).orderBy("wiki", F.desc("vues"), "titre").collect()
+    assert [(r.wiki, r.titre, r.vues) for r in top] == [
+        ("enwiki", "Dakar", 1),
+        ("frwiki", "Dakar", 6),
+        ("frwiki", "Abeille", 4),  # à égalité avec Zebre : départage par titre
+    ]
