@@ -23,6 +23,10 @@ x-airflow-common: &airflow-common
     - ./airflow/dags:/opt/airflow/dags:ro
     - ./common:/opt/wikipulse/common:ro
     - airflow-logs:/opt/airflow/logs
+    # Airflow lance les jobs dans les conteneurs Spark existants (#25).
+    - /var/run/docker.sock:/var/run/docker.sock
+  group_add:
+    - "${DOCKER_GID:?gid du groupe docker de la VM : getent group docker | cut -d: -f3}"
   depends_on:
     airflow-postgres:
       condition: service_healthy
@@ -76,7 +80,7 @@ services:
     mem_limit: 500m
     command: webserver
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8085:8080"
     depends_on:
       airflow-postgres:
         condition: service_healthy
