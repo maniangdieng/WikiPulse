@@ -25,6 +25,7 @@
         "reference":             { "type": "keyword" },
         "nb_jours_historique":   { "type": "integer" },
         "vues_moyennes_jour":    { "type": "double" },
+        "vues_historiques_heure": { "type": "double" },
         "modifs_pour_100k_vues": { "type": "double" }
       }
     }
