@@ -127,6 +127,17 @@ def test_es_en_panne_donne_503(appeler):
     assert reponse.status_code == 503
 
 
+def test_client_sans_nouvelle_tentative_pour_un_503_rapide(monkeypatch):
+    recu = {}
+    monkeypatch.setenv("ELASTIC_PASSWORD", "x")
+    monkeypatch.setattr("api.main.Elasticsearch", lambda *args, **kwargs: recu.update(kwargs))
+
+    get_client()
+
+    assert recu["max_retries"] == 0
+    assert recu["request_timeout"] <= 5
+
+
 def test_documentation_openapi_disponible(appeler):
     assert appeler(FauxElasticsearch(), "/openapi.json").status_code == 200
     assert appeler(FauxElasticsearch(), "/docs").status_code == 200

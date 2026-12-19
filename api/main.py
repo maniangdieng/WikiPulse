@@ -43,6 +43,7 @@ def get_client() -> Elasticsearch:
         os.environ.get("ELASTICSEARCH_URL", "http://elasticsearch:9200"),
         basic_auth=(os.environ.get("ELASTIC_USER", "elastic"), os.environ["ELASTIC_PASSWORD"]),
         request_timeout=5,
+        max_retries=0,  # sans cela, 3 nouvelles tentatives : /health met ~32 s à répondre 503
     )
 
 
