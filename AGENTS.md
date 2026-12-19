@@ -9,7 +9,7 @@ Les membres de l'équipe le font lire à leur assistant en début de session. Il
 - **WikiPulse** : projet DataPulse du module Big Data (Master 2 Génie Logiciel, UASZ), groupe 3,
   thème T3 « Activité de Wikipédia ».
 - Architecture **Lambda simplifiée** sur un **lakehouse** :
-  - batch : fichiers horaires Wikimedia Pageviews (1er–21 novembre 2026, ~20 Go) → ingestion Python
+  - batch : fichiers horaires Wikimedia Pageviews (1er–14 novembre 2026, ~15 Go) → ingestion Python
     lancée par Airflow → HDFS `/datalake/bronze/pageviews/date=AAAA-MM-JJ/` → Iceberg bronze ;
   - flux : EventStreams `recentchange` (SSE) → producteur Kafka Python → topic `wiki.recentchange`
     (3 partitions, clé = nom du wiki, KRaft, 1 broker, rétention 24 h) → Spark Structured Streaming
