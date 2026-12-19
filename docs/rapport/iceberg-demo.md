@@ -1,8 +1,9 @@
 # Démonstration Iceberg : time travel et évolution de schéma (#18)
 
-Sortie réelle de `sql/iceberg_demo.sql`, lancé le 2026-12-16 (date UTC en première ligne de la sortie).
-Poste local x86, petit jeu d'essai : les nombres ne sont pas ceux des 21 jours. À refaire sur la VM
-avec les vraies données avant le rapport.
+Sortie réelle de `sql/iceberg_demo.sql`, lancé le 2026-12-19 (date UTC en première ligne de la sortie).
+Poste local x86 : la table actuelle contient des pageviews réelles (1er et 4 novembre) et 4 lignes
+d'essai datées de 2031 ; le premier instantané est un jeu d'essai de 3 lignes. À refaire sur la VM
+avec les 14 jours avant le rapport.
 
 ```bash
 docker compose --profile stockage --profile calcul up -d
@@ -20,22 +21,24 @@ Ce qu'il faut lire, dans l'ordre :
 
 ```text
 date_de_la_demo
-2026-12-16 20:29:39.92139
+2026-12-19 14:25:09.34838
 committed_at	snapshot_id	operation
 2026-12-15 14:57:52.916	2999126081412206563	overwrite
 2026-12-15 14:59:13.934	229580456055589592	overwrite
 2026-12-15 15:01:43.767	4595124434967669621	overwrite
 2026-12-15 15:05:22.515	1424271448637180418	overwrite
+2026-12-16 21:43:13.589	9022698217462315062	overwrite
+2026-12-18 23:03:56.968	2410540351465176760	overwrite
 lignes_actuelles
-4
+74310607
 lignes_version_as_of
 3
 lignes_timestamp_as_of
 3
 file_path	record_count
-hdfs://namenode:8020/datalake/warehouse/demo/dim_wiki/data/00000-224-bf57b06d-206c-4c2e-890b-895527d3146b-0-00001.parquet	7
+hdfs://namenode:8020/datalake/warehouse/demo/dim_wiki/data/00000-224-d32ce927-a8a8-4781-82c6-2a683bcc70d5-0-00001.parquet	7
 file_path	record_count
-hdfs://namenode:8020/datalake/warehouse/demo/dim_wiki/data/00000-224-bf57b06d-206c-4c2e-890b-895527d3146b-0-00001.parquet	7
+hdfs://namenode:8020/datalake/warehouse/demo/dim_wiki/data/00000-224-d32ce927-a8a8-4781-82c6-2a683bcc70d5-0-00001.parquet	7
 wiki	langue	nom	famille
 arwiki	ar	Arabe	NULL
 dewiki	de	Allemand	NULL
