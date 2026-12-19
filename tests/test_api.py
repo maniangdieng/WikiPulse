@@ -69,6 +69,15 @@ def test_ind1_filtre_wiki_et_duree(appeler):
     assert {"range": {"fenetre_debut": {"gte": "now-30m"}}} in filtres
 
 
+def test_ind1_ne_coupe_pas_les_resultats_au_maximum_de_duree(appeler):
+    faux = FauxElasticsearch([hits()])
+
+    appeler(faux, "/indicateurs/modifications-par-minute?minutes=240")
+
+    # 240 minutes x 7 wikis suivis = 1 680 lignes : la taille demandée doit tout contenir
+    assert faux.requetes[0]["size"] >= 240 * 7
+
+
 def test_ind1_refuse_un_wiki_invalide_et_une_duree_trop_longue(appeler):
     faux = FauxElasticsearch()
     assert appeler(faux, "/indicateurs/modifications-par-minute?wiki=FR;DROP").status_code == 422

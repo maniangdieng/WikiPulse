@@ -21,6 +21,10 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Response
 ALIAS = "wikipulse-temps-reel"
 FORMAT_DATE = "%Y-%m-%dT%H:%M:%SZ"  # même format que le job streaming (UTC)
 
+MINUTES_MAX = 240
+# Une ligne par minute et par wiki suivi (7) : 240 min x 7 wikis = 1 680 lignes, jamais coupées
+TAILLE_MAX_IND1 = 2000
+
 # Nom du wiki, par exemple frwiki : lettres minuscules et chiffres seulement.
 Wiki = Annotated[str | None, Query(pattern=r"^[a-z0-9_]{2,30}$", description="Ex. : frwiki")]
 
@@ -81,7 +85,7 @@ def health(client: Client, reponse: Response):
 def modifications_par_minute(
     client: Client,
     wiki: Wiki = None,
-    minutes: Annotated[int, Query(ge=1, le=240, description="Durée à remonter")] = 60,
+    minutes: Annotated[int, Query(ge=1, le=MINUTES_MAX, description="Durée à remonter")] = 60,
 ):
     """Indicateur 1 : nombre de modifications par minute (fenêtre fixe d'1 min), par wiki."""
     filtres = _filtres("ind1", wiki)
@@ -90,7 +94,7 @@ def modifications_par_minute(
         client,
         query={"bool": {"filter": filtres}},
         sort=[{"fenetre_debut": "desc"}],
-        size=1000,
+        size=TAILLE_MAX_IND1,
         source_includes=["wiki", "fenetre_debut", "fenetre_fin", "nb_modifications"],
     )
     return {"indicateur": "ind1", "resultats": _sources(reponse)}
@@ -112,8 +116,13 @@ def part_bots(client: Client, wiki: Wiki = None):
                             "size": 1,
                             "sort": [{"fenetre_debut": "desc"}],
                             "_source": [
-                                "wiki", "fenetre_debut", "fenetre_fin",
-                                "nb_total", "nb_bots", "nb_humains", "part_bots",
+                                "wiki",
+                                "fenetre_debut",
+                                "fenetre_fin",
+                                "nb_total",
+                                "nb_bots",
+                                "nb_humains",
+                                "part_bots",
                             ],  # fmt: skip
                         }
                     }
