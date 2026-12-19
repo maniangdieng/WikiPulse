@@ -54,12 +54,20 @@ après le bronze de J+1 ; le job peut être relancé sans doublon.
 
 Job continu : Kafka (`wiki.recentchange`, événements déjà pseudonymisés par le producteur) →
 `lake.silver.recentchange`. C'est l'archive du flux qui sert d'historique à l'indicateur 4 (#23).
-Tables : `sql/silver.sql` (déjà créées pour #16). Depuis `spark-worker` :
+Tables : `sql/silver.sql` (déjà créées pour #16). Le job se lance depuis `spark-worker`, en arrière-plan :
 
 ```bash
-/opt/spark/bin/spark-submit --conf spark.cores.max=1 --conf spark.executor.memory=512m \
-  /opt/wikipulse/spark/streaming/flux_silver.py
+docker exec -d -e KAFKA_BOOTSTRAP=kafka:29092 wikipulse-spark-worker sh -c \
+  "/opt/spark/bin/spark-submit --packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.1.4 \
+   --conf spark.jars.ivy=/tmp/.ivy2 --conf spark.cores.max=1 --conf spark.executor.memory=512m \
+   /opt/wikipulse/spark/streaming/flux_silver.py > /tmp/flux_silver.log 2>&1"
+docker exec wikipulse-spark-worker grep -E "lot [0-9]+|ERROR" /tmp/flux_silver.log   # après 4-6 min
 ```
+
+Deux contournements en attendant un correctif de l'image Spark (issue #5) :
+`KAFKA_BOOTSTRAP=kafka:29092` (sans lui, Spark est renvoyé vers `localhost:9092`, injoignable depuis
+le conteneur) et `--packages` (le connecteur `spark-sql-kafka` n'est pas dans l'image ; il est
+téléchargé au premier lancement). Le premier micro-lot apparaît 4 à 6 min après le lancement.
 
 - Mêmes règles que #16 : 7 wikis suivis, `title` seulement pour le namespace 0, événements sans
   `meta.id`, wiki, type ou heure écartés, un seul événement par `meta.id`. Pas de hachage : `user_hash`
@@ -68,7 +76,8 @@ Tables : `sql/silver.sql` (déjà créées pour #16). Depuis `spark-worker` :
   `meta_id` (un lot rejoué n'ajoute rien). C'est une exception voulue à la règle 4 (écrasement de
   partition) : un job continu ne peut pas réécrire la journée en cours. Le silver batch (#16) peut
   toujours réécrire un jour entier ensuite.
-- Un micro-lot par minute (profil léger). Pour changer `SHUFFLE_PARTITIONS` : supprimer le checkpoint.
+- Un micro-lot par minute (profil léger). Sur un portable, un lot peut dépasser 1 minute (le `MERGE`
+  relit la table) : Spark rattrape ensuite son retard. Pour changer `SHUFFLE_PARTITIONS` : supprimer le checkpoint.
 - Mémoire : le worker n'a que 1 Go d'exécuteurs, que le job des indicateurs (#22) utilise déjà.
   Vérifier avec `docker stats` que les deux applications tiennent ensemble, sinon réduire
   `spark.executor.memory` de l'une des deux.
