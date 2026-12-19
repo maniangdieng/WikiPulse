@@ -49,3 +49,39 @@ Après le chargement bronze de J (et de J+1 pour les événements en retard), de
 
 Les tables sont dans `sql/silver.sql`. `PSEUDO_SALT` doit être renseigné dans `.env`. À planifier
 après le bronze de J+1 ; le job peut être relancé sans doublon.
+
+## Flux → silver (#14)
+
+Job continu : Kafka (`wiki.recentchange`, événements déjà pseudonymisés par le producteur) →
+`lake.silver.recentchange`. C'est l'archive du flux qui sert d'historique à l'indicateur 4 (#23).
+Tables : `sql/silver.sql` (déjà créées pour #16). Le job se lance depuis `spark-worker`, en arrière-plan :
+
+```bash
+docker exec -d -e KAFKA_BOOTSTRAP=kafka:29092 wikipulse-spark-worker sh -c \
+  "/opt/spark/bin/spark-submit --packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.1.4 \
+   --conf spark.jars.ivy=/tmp/.ivy2 /opt/wikipulse/spark/streaming/flux_silver.py > /tmp/flux_silver.log 2>&1"
+docker exec wikipulse-spark-worker grep -E "lot [0-9]+|ERROR" /tmp/flux_silver.log   # après 4-6 min
+```
+
+Deux contournements en attendant un correctif de l'image Spark (issue #5) :
+`KAFKA_BOOTSTRAP=kafka:29092` (sans lui, Spark est renvoyé vers `localhost:9092`, injoignable depuis
+le conteneur) et `--packages` (le connecteur `spark-sql-kafka` n'est pas dans l'image ; il est
+téléchargé au premier lancement). Le premier micro-lot apparaît 4 à 6 min après le lancement.
+
+- Mêmes règles que #16 : 7 wikis suivis, `title` seulement pour le namespace 0, événements sans
+  `meta.id`, wiki, type ou heure écartés, un seul événement par `meta.id`. Pas de hachage : `user_hash`
+  arrive déjà haché de Kafka.
+- Redémarrage sans doublon : checkpoint HDFS `/checkpoints/flux_silver`, et écriture en `MERGE` sur
+  `meta_id` (un lot rejoué n'ajoute rien). C'est une exception voulue à la règle 4 (écrasement de
+  partition) : un job continu ne peut pas réécrire la journée en cours. Le silver batch (#16) peut
+  toujours réécrire un jour entier ensuite.
+- Un micro-lot toutes les 5 minutes : un commit Iceberg par lot, donc moins de petits fichiers et
+  de snapshots qu'à 1 minute, et un `MERGE` qui ralentit moins vite.
+- Pour changer `SHUFFLE_PARTITIONS` : supprimer le checkpoint.
+- Ressources : le worker n'a que 1 Go d'exécuteurs. Ce job et celui des indicateurs (#22) se limitent
+  eux-mêmes à 1 cœur et 512 Mo (`spark.cores.max`, `spark.executor.memory` dans le code), sinon le
+  second job reste sans ressources. À vérifier avec `docker stats wikipulse-spark-worker` quand les
+  deux tournent (plafond du conteneur : 2,5 Go).
+- Limites connues : le job est lancé à la main (`docker exec -d`), donc il ne repart pas après un
+  redémarrage de la machine (trous dans l'archive) ; et il n'y a ni compaction ni expiration des
+  snapshots Iceberg. Les deux sont à traiter dans des issues séparées.
