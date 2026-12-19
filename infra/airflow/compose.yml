@@ -23,6 +23,8 @@ x-airflow-common: &airflow-common
     - ./airflow/dags:/opt/airflow/dags:ro
     - ./common:/opt/wikipulse/common:ro
     - airflow-logs:/opt/airflow/logs
+    - ./common:/opt/wikipulse/common:ro
+    - ./ingestion:/opt/wikipulse/ingestion:ro
   depends_on:
     airflow-postgres:
       condition: service_healthy
@@ -99,6 +101,11 @@ services:
         condition: service_healthy
       airflow-init:
         condition: service_completed_successfully
+      # HDFS est nécessaire aux tâches d'ingestion, mais pas
+      # au démarrage indépendant du profil orchestration.
+      hdfs-init:
+        condition: service_completed_successfully
+        required: false
     healthcheck:
       test: ["CMD-SHELL", "airflow jobs check --job-type SchedulerJob --hostname \"$${HOSTNAME}\""]
       interval: 30s
