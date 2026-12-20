@@ -1,11 +1,12 @@
 """Références historiques des indicateurs croisés (#23) : spark/batch/references_historiques.py."""
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 
 from spark.batch.references_historiques import (
     MINUTES_COUVERTES_MIN,
+    lire_arguments,
     reference_modifs_horaires,
     reference_vues_horaires,
     reference_vues_pages,
@@ -144,3 +145,11 @@ def test_vues_par_heure_du_jour(spark):
     assert ref[10]["nb_jours"] == 2
     assert ref[10]["vues_moyennes_heure"] == 200.0  # (150 + 250) / 2
     assert ref[11]["vues_moyennes_heure"] == 9.0
+
+
+def test_arguments_de_la_ligne_de_commande():
+    args = lire_arguments(["--date", "2026-12-19"])
+    assert (args.date, args.refs) == (date(2026, 12, 19), "toutes")
+    assert lire_arguments(["--date", "2026-12-19", "--refs", "modifs"]).refs == "modifs"
+    with pytest.raises(SystemExit):
+        lire_arguments(["--refs", "modifs"])  # --date obligatoire

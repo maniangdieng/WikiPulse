@@ -98,7 +98,7 @@ flux, #14, et au moins une journée complète ; sans référence, les indicateur
 ```bash
 docker compose exec spark-worker /opt/spark/bin/spark-sql -f /opt/wikipulse/sql/gold_indicateurs.sql
 docker compose exec spark-worker /opt/spark/bin/spark-submit \
-  /opt/wikipulse/spark/batch/references_historiques.py --date 2026-12-18   # chaque jour (Airflow, #25)
+  /opt/wikipulse/spark/batch/references_historiques.py --date 2026-12-18   # chaque jour (Airflow, #25)  ; --refs modifs : sans le gold étoile
 bash serving/installer_modeles.sh                                          # modèles d'index Elasticsearch
 ```
 

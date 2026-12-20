@@ -9,13 +9,15 @@ job streaming à chaque micro-lot (spark/streaming/croises.py) :
                                  depuis gold.fait_consultation
   lake.gold.ref_vues_horaires    indicateur 6 : vues moyennes d'un wiki pendant une heure du jour
 
+`--refs modifs|vues|toutes` limite aux références demandées.
 `--date` est le dernier jour inclus dans l'historique (le {{ ds }} d'Airflow). Idempotence : chaque
 table est entièrement réécrite, une relance donne le même résultat.
 """
 
 from __future__ import annotations
 
-from datetime import datetime, time, timedelta
+import argparse
+from datetime import date, datetime, time, timedelta
 
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
@@ -23,7 +25,6 @@ from pyspark.sql import functions as F
 from common.config import WIKIS_SUIVIS, charger_config
 from common.logs import get_logger
 from common.spark import creer_spark
-from spark.batch.bronze import lire_date
 from spark.streaming.croises import cle_titre_pageviews
 
 # Une heure d'archive compte comme « jour couvert » si le flux y a produit des événements pendant
@@ -121,25 +122,49 @@ def reference_vues_horaires(fait: DataFrame, dim_wiki: DataFrame) -> DataFrame:
     )
 
 
+def lire_arguments(argv=None):
+    """--date AAAA-MM-JJ (obligatoire) ; --refs modifs|vues|toutes (défaut : toutes).
+
+    `modifs` ne lit que l'archive du flux : utile tant que le schéma en étoile gold n'est pas chargé.
+    """
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--date", required=True, type=date.fromisoformat, help="AAAA-MM-JJ")
+    parser.add_argument("--refs", choices=("modifs", "vues", "toutes"), default="toutes")
+    return parser.parse_args(argv)
+
+
 def main() -> None:
-    jour = lire_date()
+    args = lire_arguments()
+    jour = args.date
     cfg = charger_config()
     log = get_logger("references_historiques")
     spark = creer_spark("references_historiques", cfg=cfg)
-
     fin = F.lit(datetime.combine(jour, time()) + timedelta(days=1))  # le jour demandé est inclus
-    flux = spark.table(cfg.table("silver", "recentchange")).where(F.col("ts") < fin)
-    faits = spark.table(cfg.table("gold", "fait_consultation")).where(F.col("ts") < fin)
-    dim_page = spark.table(cfg.table("gold", "dim_page"))
-    dim_wiki = spark.table(cfg.table("gold", "dim_wiki"))
 
+    def lire(zone, nom):
+        return spark.table(cfg.table(zone, nom))
+
+    def flux():
+        return lire("silver", "recentchange").where(F.col("ts") < fin)
+
+    def faits():
+        return lire("gold", "fait_consultation").where(F.col("ts") < fin)
+
+    # (nom, famille, source, construction) : les tables ne sont lues que pour les références demandées.
     travaux = [
-        ("ref_modifs_horaires", flux, lambda: reference_modifs_horaires(flux)),
-        ("ref_vues_pages", faits, lambda: reference_vues_pages(faits, dim_page)),
-        ("ref_vues_horaires", faits, lambda: reference_vues_horaires(faits, dim_wiki)),
+        ("ref_modifs_horaires", "modifs", flux, lambda: reference_modifs_horaires(flux())),
+        ("ref_vues_pages", "vues", faits, lambda: reference_vues_pages(faits(), lire("gold", "dim_page"))),
+        (
+            "ref_vues_horaires",
+            "vues",
+            faits,
+            lambda: reference_vues_horaires(faits(), lire("gold", "dim_wiki")),
+        ),
     ]
-    for nom, source, construire in travaux:
-        if source.isEmpty():
+    for nom, famille, source, construire in travaux:
+        if args.refs not in ("toutes", famille):
+            continue
+        if source().isEmpty():
             raise RuntimeError(f"{nom} : aucune donnée source jusqu'au {jour} (archive du flux ou gold vide)")
         table = cfg.table("gold", nom)
         construire().writeTo(table).overwrite(F.lit(True))
