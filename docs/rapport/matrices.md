@@ -68,8 +68,7 @@ Points pondérés (poids × note) : Elasticsearch 1,50 + 0,80 + 0,40 + 0,50 + 0,
 ### Modèle d'accès et théorème CAP
 
 Les requêtes du tableau de bord sont des **lectures analytiques** sur de petits volumes d'indicateurs déjà
-calculés (quelques centaines de documents par jour pour le batch ; davantage pour le flux, mais bornés par
-la rétention de 7 jours).
+calculés (quelques centaines de documents par jour pour le batch ; davantage pour le flux).
 Le modèle d'Elasticsearch (index par jour et par famille, alias de lecture) suit directement ces requêtes
 (`docs/conventions.md` §8).
 
@@ -115,6 +114,12 @@ Superset 1,05 + 0,45 + 0,20 + 0,40 + 0,75.
 - **Mémoire.** Mesure : Kibana 762 à 812 Mio pour un plafond de 1 Gio (`docker stats`, deux machines). Le sujet estime
   Grafana à environ 0,5 Go. Superset demande une application et une base de métadonnées : plus lourd.
   *(estimé pour Grafana et Superset)*
+- **Scalabilité.** Il s'agit du nombre de lecteurs simultanés et du nombre de tableaux de bord. Kibana
+  garde son état dans Elasticsearch et peut tourner en plusieurs instances, mais chaque instance consomme
+  beaucoup de mémoire (762 à 812 Mio mesurés pour un plafond de 1 Gio) : monter en charge coûte cher en
+  mémoire, d'où la note 3. Grafana est plus léger par instance et délègue les requêtes à la source de
+  données : note 4. Superset a été conçu pour passer à l'échelle (processus web, exécuteurs asynchrones,
+  cache de requêtes) au prix de plus de composants à déployer : note 4. *(estimé pour Grafana et Superset)*
 - **Maîtrise.** Kibana est déployé et testé par plusieurs membres du groupe ; Grafana et Superset ne l'ont
   pas été dans le projet.
 
@@ -159,7 +164,7 @@ Les poids sont un choix de l'équipe. Voici ce qui change si l'on pèse davantag
 | Elasticsearch 8.19.26, sécurité activée, tas de 1 Go, plafond de 1,5 Go | `infra/elastic/compose.yml` |
 | Index par famille, alias de lecture, `dynamic: strict` | `serving/templates/*.json` |
 | Kibana 8.19.26, plafond de 1 Go | `infra/elastic/compose.yml` |
-| Rafraîchissement de 30 s | tableau de bord exporté dans `dashboard/` |
+| Rafraîchissement de 30 s | prévu dans le tableau de bord (issue #28), export attendu dans `dashboard/` |
 
 Limites à garder en tête : un seul nœud (aucune démonstration de scalabilité ni de CAP), et mesures de
 mémoire faites sans données : elles seront refaites pendant l'écriture des indicateurs (#22, #24) et avec
