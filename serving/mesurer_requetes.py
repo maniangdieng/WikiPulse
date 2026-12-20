@@ -3,8 +3,9 @@
     python serving/mesurer_requetes.py            # ELASTIC_PASSWORD et ELASTICSEARCH_URL_LOCAL dans .env
 
 Chaque requête est celle qu'une visualisation Kibana envoie (dashboard/generer_export.py), écrite en
-DSL Elasticsearch : même alias, mêmes filtres, mêmes agrégations. Le programme affiche le temps
-mesuré par Elasticsearch (`took`) et le temps vu du client, et sort avec le code 1 si l'une dépasse 1 s.
+DSL Elasticsearch : même alias, mêmes filtres, mêmes agrégations. Elle est mesurée après une exécution
+de chauffe, car le tableau de bord se rafraîchit toutes les 30 s. Le programme affiche le temps mesuré
+par Elasticsearch (`took`) et le temps vu du client, et sort avec le code 1 si l'une dépasse 1 s.
 À lancer sur la plateforme chargée, avec les captures pour le chapitre 8 du rapport.
 """
 
@@ -222,6 +223,9 @@ def main() -> int:
     lentes = 0
     print(f"{'requête':<60} {'took':>7} {'client':>8}  résultat")
     for nom, alias, corps in REQUETES:
+        # Une première exécution, non mesurée, charge les caches d'Elasticsearch : le tableau de bord
+        # se rafraîchit toutes les 30 s, donc ce qui compte est le temps d'une requête « à chaud ».
+        client.search(index=alias, ignore_unavailable=True, **corps)
         debut = time.perf_counter()
         reponse = client.search(index=alias, ignore_unavailable=True, **corps)
         client_ms = (time.perf_counter() - debut) * 1000
