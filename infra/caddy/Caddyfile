@@ -1,0 +1,81 @@
+# Caddy : seul point d'entrée de la plateforme (issue #31)
+#
+# HTTPS automatique : avec un vrai domaine, Caddy obtient et renouvelle le certificat
+# Let's Encrypt (ports 80 et 443 ouverts) ; avec DOMAIN=localhost, il utilise sa propre
+# autorité locale (le navigateur affiche un avertissement, normal en local).
+#
+# Les variables {$…} viennent de l'environnement du conteneur (infra/caddy/compose.yml).
+# Chaque interface garde sa propre authentification quand elle en a une (Kibana, Airflow) ;
+# Kafdrop et l'interface Spark n'en ont pas : Caddy demande le compte correcteur et refuse
+# toute requête autre que GET/HEAD, ce qui les rend en lecture seule.
+{
+	email {$ACME_EMAIL}
+}
+
+# Bloc réutilisé : compte HTTP Basic pour les interfaces sans comptes propres.
+# Le mot de passe est stocké haché (bcrypt), jamais en clair.
+(compte_correcteur) {
+	basic_auth {
+		{$CADDY_GRADER_USER} {$CADDY_GRADER_PASSWORD_HASH}
+	}
+}
+
+# Bloc réutilisé : lecture seule (aucune création ni suppression de topic, aucun arrêt de job).
+(lecture_seule) {
+	@ecriture not method GET HEAD
+	respond @ecriture "Interface en lecture seule" 403
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# Tableau de bord Kibana. Kibana connaît son préfixe (server.basePath=/dashboard) mais
+	# attend que le proxy le retire (server.rewriteBasePath=false) : son API reste ainsi
+	# joignable sans préfixe sur le réseau interne (scripts de serving/ et dashboard/).
+	redir /dashboard /dashboard/
+	handle_path /dashboard/* {
+		reverse_proxy kibana:5601
+	}
+
+	# Airflow sert lui-même ses pages sous /airflow (webserver.base_url) : préfixe conservé.
+	handle /airflow* {
+		reverse_proxy airflow-webserver:8080
+	}
+
+	# Kafdrop sert lui-même ses pages sous /kafka (server.servlet.context-path) : préfixe conservé.
+	handle /kafka* {
+		import compte_correcteur
+		import lecture_seule
+		reverse_proxy kafdrop:9000
+	}
+
+	# Interface du master Spark (spark.ui.reverseProxyUrl=/spark) : le proxy retire le préfixe.
+	redir /spark /spark/
+	handle_path /spark/* {
+		import compte_correcteur
+		import lecture_seule
+		reverse_proxy spark-master:8080
+	}
+
+	# API FastAPI (bonus) en lecture seule, sans données personnelles : publique.
+	# API_ROOT_PATH=/api dans .env pour que /api/docs fonctionne.
+	redir /api /api/
+	handle_path /api/* {
+		reverse_proxy api:8000
+	}
+
+	handle / {
+		redir * /dashboard/
+	}
+
+	handle {
+		respond "Page introuvable" 404
+	}
+}
