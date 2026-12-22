@@ -7,7 +7,6 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 
 from serving.load_gold import (
@@ -31,22 +30,6 @@ from serving.mesurer_requetes import (
     champs_utilises,
 )
 from serving.purger_index import RETENTION_JOURS, index_a_supprimer
-
-
-@pytest.fixture(scope="module")
-def spark():
-    """Crée une session Spark pour les tests."""
-    session = (
-        SparkSession.builder
-        .master("local[1]")
-        .appName("test_serving_batch")
-        .getOrCreate()
-    )
-
-    yield session
-
-    session.stop()
-
 
 TEMPLATES = Path(__file__).parent.parent / "serving" / "templates"
 JOUR = date(2026, 11, 3)
