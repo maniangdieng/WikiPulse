@@ -1,12 +1,16 @@
 """Restitution Elasticsearch des indicateurs batch et rétention (#24)."""
 
 import json
+import re
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
 from serving.load_gold import (
+    MOTIF_DISCUSSION,
+    MOTIF_ESPACES_DE_NOMS,
+    PAGES_ACCUEIL,
     TOP,
     construire_documents,
     indicateur7,
@@ -121,7 +125,76 @@ def test_durees_de_retention_couvrent_la_fenetre_de_correction():
     )  # J+30, plus les 14 jours entre le dernier jour chargé et le rendu
 
 
-# --- Indicateurs 7, 8 et 9 sur le schéma en étoile -------------------------------------------------
+# --- Indicateur 7 : top 20 lu dans gold.top_pages_jour, même filtre que le SQL ---------------------------
+
+
+def _litteraux_sql():
+    """Liste NOT IN et deux motifs NOT RLIKE de la requête 1 de sql/analytique.sql, littéraux SQL décodés."""
+    sql = (Path(__file__).parent.parent / "sql" / "analytique.sql").read_text(encoding="utf-8")
+    sql = sql.split("-- 2.")[0]  # la requête 1 seulement : les suivantes ont leurs propres filtres
+    liste = re.search(r"titre NOT IN \((.*?)\)", sql, re.S).group(1)
+    motifs = re.findall(r"titre NOT RLIKE '((?:[^']|'')*)'", sql)
+    deux_barres, une_barre = (
+        "\\\\",
+        "\\",
+    )  # dans un littéral SQL, deux barres obliques donnent une barre pour la regex
+    return tuple(re.findall(r"'([^']*)'", liste)), [m.replace(deux_barres, une_barre) for m in motifs]
+
+
+def test_le_filtre_des_non_articles_est_celui_de_sql_analytique():
+    accueil, motifs = _litteraux_sql()
+
+    assert accueil == PAGES_ACCUEIL
+    assert motifs == [MOTIF_ESPACES_DE_NOMS, MOTIF_DISCUSSION]
+
+
+@pytest.mark.spark
+def test_ind7_ecarte_les_non_articles_comme_le_sql(spark):
+    titres = [
+        ("frwiki", "Dakar", 900),
+        ("frwiki", "Paris", 700),
+        ("frwiki", "Spécial:Recherche", 9999),
+        ("frwiki", "Wikipédia:Accueil_principal", 9999),
+        ("frwiki", "Discussion_utilisateur:Jean", 9999),
+        ("frwiki", "Utilisateur:Jean", 9999),
+        ("arwiki", "الصفحة_الرئيسة", 9999),
+        ("arwiki", "مستخدم:علي", 9999),
+        ("ptwiki", "Usuário(a):Maria", 9999),
+        ("wowiki", "Xët_wu_njëkk", 9999),
+        ("wowiki", "Dakar", 40),
+        ("enwiki", "Main_Page", 9999),
+        ("enwiki", "User_talk:Bob", 9999),
+        ("enwiki", "London", 500),
+    ]
+    top = spark.createDataFrame(
+        [(JOUR, w, t, v) for w, t, v in titres], "date date, wiki string, titre string, vues long"
+    )
+
+    lignes = {(r["wiki"], r["rang"]): r.asDict() for r in indicateur7(top).collect()}
+
+    assert set(lignes) == {("frwiki", 1), ("frwiki", 2), ("wowiki", 1), ("enwiki", 1)}
+    assert lignes[("frwiki", 1)]["titre"] == "Dakar"
+    assert lignes[("frwiki", 2)]["titre"] == "Paris"
+    assert lignes[("wowiki", 1)]["titre"] == "Dakar"  # la page d'accueil wolof est écartée
+    assert lignes[("enwiki", 1)]["titre"] == "London"
+
+
+@pytest.mark.spark
+def test_ind7_au_plus_vingt_pages_par_wiki_et_titres_lisibles(spark):
+    pages = [(JOUR, "frwiki", f"Page_{i:03d}", i + 1) for i in range(TOP + 5)] + [
+        (JOUR, "frwiki", "Caf%C3%A9", 10_000)
+    ]
+    top = spark.createDataFrame(pages, "date date, wiki string, titre string, vues long")
+
+    lignes = indicateur7(top).collect()
+
+    assert len(lignes) == TOP
+    premier = min(lignes, key=lambda r: r["rang"])
+    assert (premier["rang"], premier["titre"]) == (1, "Café")  # décodé, plus gros score
+    assert all("_" not in r["titre"] for r in lignes)  # underscores remplacés
+
+
+# --- Indicateurs 8 et 9 sur le schéma en étoile -----------------------------------------------------------
 
 
 @pytest.fixture
@@ -129,76 +202,30 @@ def etoile(spark):
     d0 = datetime(2026, 11, 3, 10)
     fait = spark.createDataFrame(
         [
-            (d0, 1, 10, 1, 500),  # frwiki, Dakar, desktop
-            (d0, 1, 10, 2, 300),  # frwiki, Dakar, mobile-web
-            (d0, 1, 11, 1, 100),  # frwiki, Paris
-            (d0, 1, 12, 1, 9999),  # frwiki, Spécial:Recherche : exclue du top
-            (d0, 1, 13, 1, 9999),  # frwiki, Main_Page : exclue du top
-            (d0, 3, 20, 1, 40),  # enwiki, London
-            (d0 + timedelta(hours=2), 2, 30, 2, 70),  # dewiki (hors carte de chaleur)
-            (d0 - timedelta(days=1), 1, 10, 1, 7777),  # veille : exclue
+            (d0, 1, 1, 500),  # frwiki, desktop
+            (d0, 1, 2, 300),  # frwiki, mobile-web
+            (d0, 1, 1, 100),
+            (d0, 3, 1, 40),  # enwiki
+            (d0 + timedelta(hours=2), 2, 2, 70),  # dewiki (hors carte de chaleur)
+            (d0 - timedelta(days=1), 1, 1, 7777),  # veille : exclue
         ],
-        "ts timestamp, id_wiki long, id_page long, id_acces long, count_views long",
-    ).withColumn(
-        "total_response_size", __import__("pyspark.sql.functions", fromlist=["lit"]).lit(0).cast("long")
+        "ts timestamp, id_wiki long, id_acces long, count_views long",
     )
     dim_wiki = spark.createDataFrame(
         [(1, "frwiki"), (2, "dewiki"), (3, "enwiki")], "id_wiki long, wiki string"
     )
     dim_acces = spark.createDataFrame([(1, "desktop"), (2, "mobile-web")], "id_acces long, acces string")
-    dim_page = spark.createDataFrame(
-        [
-            (10, "Dakar"),
-            (11, "Paris"),
-            (12, "Spécial:Recherche"),
-            (13, "Main_Page"),
-            (20, "London"),
-            (30, "Berlin_Mitte"),
-        ],
-        "id_page long, titre string",
-    )
     heures = [d0, d0 + timedelta(hours=2), d0 - timedelta(days=1)]
     dim_temps = spark.createDataFrame(
         [(h, h.hour, h.isoweekday()) for h in heures], "ts timestamp, heure int, jour_semaine int"
     )
-    return vues_du_jour(fait, dim_page, dim_wiki, dim_acces, dim_temps, JOUR)
+    return vues_du_jour(fait, dim_wiki, dim_acces, dim_temps, JOUR)
 
 
 @pytest.mark.spark
 def test_vues_du_jour_exclut_les_autres_jours(etoile):
-    assert etoile.agg({"count_views": "sum"}).collect()[0][0] == 500 + 300 + 100 + 9999 * 2 + 40 + 70
-
-
-@pytest.mark.spark
-def test_ind7_top_par_wiki_sans_pages_speciales(etoile):
-    lignes = {(r["wiki"], r["rang"]): r.asDict() for r in indicateur7(etoile).collect()}
-
-    assert lignes[("frwiki", 1)]["titre"] == "Dakar"
-    assert lignes[("frwiki", 1)]["vues"] == 800  # desktop + mobile
-    assert lignes[("frwiki", 2)]["titre"] == "Paris"
-    assert ("frwiki", 3) not in lignes  # Spécial:Recherche et Main_Page écartées
-    assert lignes[("dewiki", 1)]["titre"] == "Berlin Mitte"  # underscores remplacés
-
-
-@pytest.mark.spark
-def test_ind7_au_plus_vingt_pages_par_wiki(spark):
-    fait = spark.createDataFrame(
-        [(datetime(2026, 11, 3, 10), 1, i, 1, i + 1) for i in range(TOP + 5)],
-        "ts timestamp, id_wiki long, id_page long, id_acces long, count_views long",
-    )
-    dim_page = spark.createDataFrame([(i, f"P{i:02d}") for i in range(TOP + 5)], "id_page long, titre string")
-    vues = vues_du_jour(
-        fait,
-        dim_page,
-        spark.createDataFrame([(1, "frwiki")], "id_wiki long, wiki string"),
-        spark.createDataFrame([(1, "desktop")], "id_acces long, acces string"),
-        spark.createDataFrame(
-            [(datetime(2026, 11, 3, 10), 10, 2)], "ts timestamp, heure int, jour_semaine int"
-        ),
-        JOUR,
-    )
-
-    assert indicateur7(vues).count() == TOP
+    assert etoile.agg({"count_views": "sum"}).collect()[0][0] == 500 + 300 + 100 + 40 + 70
+    assert "titre" not in etoile.columns  # pas de jointure avec dim_page
 
 
 @pytest.mark.spark
@@ -207,6 +234,7 @@ def test_ind8_parts_par_acces_somment_a_un(etoile):
 
     fr_total = sum(v["part_vues"] for (w, _), v in lignes.items() if w == "frwiki")
     assert fr_total == pytest.approx(1.0, abs=0.001)
+    assert lignes[("frwiki", "desktop")]["vues"] == 600
     assert lignes[("dewiki", "mobile-web")]["part_vues"] == 1.0
 
 
@@ -214,6 +242,7 @@ def test_ind8_parts_par_acces_somment_a_un(etoile):
 def test_ind9_seulement_fr_en_wo_par_heure(etoile):
     lignes = {(r["wiki"], r["heure"]): r.asDict() for r in indicateur9(etoile).collect()}
 
-    assert set(w for w, _ in lignes) == {"frwiki", "enwiki"}  # dewiki n'est pas dans la carte
+    assert {w for w, _ in lignes} == {"frwiki", "enwiki"}  # dewiki n'est pas dans la carte
     assert lignes[("frwiki", 10)]["jour_semaine"] == 2  # le 3 novembre 2026 est un mardi
     assert lignes[("enwiki", 10)]["vues"] == 40
+    assert lignes[("frwiki", 10)]["vues"] == 900

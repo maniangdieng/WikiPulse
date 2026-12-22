@@ -35,6 +35,15 @@ rechargée avec `load_gold.py` **remplacent** le document : aucun doublon. Pour 
 **rang** et non sur le titre : si le classement change à un rechargement, le rang 1 est remplacé et aucune ancienne page
 ne reste en double.
 
+## Indicateur 7 : une seule définition d'un « article »
+
+Le top 20 est lu dans `gold.top_pages_jour` (les 100 pages les plus vues par wiki et par jour, écrites par `silver_to_gold.py`),
+avec le même filtre que la requête 1 de `sql/analytique.sql` (#19) : pages d'accueil de chaque langue, espaces de noms
+(Spécial, Utilisateur, Wikipédia, Fichier, Catégorie, Modèle…) et pages de discussion. Le SQL et le tableau de bord donnent
+donc le même classement. `tests/test_serving_batch.py` compare le filtre de `serving/load_gold.py` aux littéraux du fichier SQL :
+si l'un change sans l'autre, le test échoue. Lire une petite table évite aussi de regrouper les millions de pages de la journée
+depuis la table de faits (le calcul qui prenait 595 s dans #19).
+
 ## Rétention
 
 `serving/purger_index.py` supprime selon la date **du nom** de l'index : temps réel et croisés 14 jours, batch 120 jours

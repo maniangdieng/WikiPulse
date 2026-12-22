@@ -8,7 +8,7 @@ Modèle de données : [`docs/rapport/modele-elasticsearch.md`](../docs/rapport/m
 | `templates/temps-reel.json`, `croise.json`, `batch.json` | modèles d'index (un index par jour, alias de lecture, mapping strict) |
 | `installer_modeles.sh` | installe les modèles : `bash serving/installer_modeles.sh` |
 | `elastic.py` | `_id` déterministes, nom d'index, envoi en masse (streaming et chargement gold) |
-| `load_gold.py` | gold → index `wikipulse-batch-*` (indicateurs 7, 8, 9), idempotent |
+| `load_gold.py` | gold → index `wikipulse-batch-*` (7 : `gold.top_pages_jour`, 8 et 9 : schéma en étoile), idempotent |
 | `purger_index.py` | rétention : supprime les index quotidiens trop anciens |
 | `mesurer_requetes.py` | temps de réponse des requêtes du tableau de bord (critère < 1 s) |
 

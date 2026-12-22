@@ -2,12 +2,14 @@
 
     spark-submit /opt/wikipulse/serving/load_gold.py --date 2026-11-03
 
-Indicateur 7 : top 20 des articles les plus consultés, par wiki, pour le jour.
+Indicateur 7 : top 20 des articles les plus consultés, par wiki, pour le jour. Lu dans gold.top_pages_jour
+               (les 100 premières pages du batch), avec le même filtre que sql/analytique.sql.
 Indicateur 8 : répartition des consultations entre accès (desktop, mobile-web), par wiki.
 Indicateur 9 : consultations par heure et jour de semaine pour frwiki, enwiki et wowiki (carte
                de chaleur ; le jour de semaine est celui de la date chargée).
 
-Source : le schéma en étoile gold (fait_consultation et ses dimensions, #17).
+Source : gold.top_pages_jour (indicateur 7) et le schéma en étoile gold (fait_consultation et ses
+dimensions, indicateurs 8 et 9), #17 et #19.
 Destination : index `wikipulse-batch-AAAA.MM.JJ` (mapping : serving/templates/batch.json).
 
 Idempotent : le `_id` de chaque document est un hachage de sa clé (indicateur, jour, wiki, et rang,
@@ -19,7 +21,7 @@ from __future__ import annotations
 import argparse
 from datetime import date, datetime, time, timedelta
 
-from pyspark.sql import DataFrame, Window
+from pyspark.sql import Column, DataFrame, Window
 from pyspark.sql import functions as F
 
 from common.config import charger_config
@@ -38,37 +40,73 @@ CLES = {
     "ind9": ("indicateur", "jour", "wiki", "heure"),
 }
 
-# Pages qui ne sont pas des articles : espaces de noms (« Spécial:Recherche », « Wikipédia:… ») et
-# pages d'accueil, qui écrasent tout classement. « - » est le titre vide des fichiers Pageviews.
-PAGES_ACCUEIL = ("Main_Page", "Pagina_principal", "Hauptseite", "-")
+# Pages qui ne sont pas des articles : même filtre que sql/analytique.sql (#19, requête 1), pour que
+# le top 20 du tableau de bord et celui du SQL soient identiques. tests/test_serving_batch.py compare
+# ces trois constantes au fichier SQL : si l'une change, l'autre doit suivre.
+PAGES_ACCUEIL = (
+    "-", "Main_Page", "Wikipédia:Accueil_principal", "Wikipedia:Portada", "Wikipedia:Hauptseite",
+    "الصفحة_الرئيسة", "Wikipédia:Página_principal", "Xët_wu_njëkk",
+)  # fmt: skip
+MOTIF_ESPACES_DE_NOMS = (
+    r"(?i)^(special|spécial|especial|spezial|خاص|jagleel|user|utilisateur|usuario|usuário|usuário\(a\)|benutzer|"
+    r"مستخدم|jëfandikukat|wikipedia|wikipédia|ويكيبيديا|file|fichier|archivo|datei|ficheiro|ملف|dencukaay|portal|"
+    r"portail|بوابة|category|catégorie|categoría|categoria|kategorie|تصنيف|wàll|help|aide|ayuda|ajuda|hilfe|template|"
+    r"modèle|plantilla|predefinição|vorlage|قالب|royuwaay):"
+)
+MOTIF_DISCUSSION = r"(?i)^[^:]*(talk|discussion|discusión|discussão|diskussion|نقاش|waxtaan)[^:]*:"
 
 
-def vues_du_jour(fait, dim_page, dim_wiki, dim_acces, dim_temps, jour: date) -> DataFrame:
+def titre_lisible(titre: Column) -> Column:
+    """Titre Pageviews -> titre affichable : « Caf%C3%A9_noir » devient « Café noir ».
+
+    Un « % » qui n'est pas un code valide (« 100% ») laisse le titre tel quel, et le « + » n'est pas lu
+    comme une espace. Même décodage que spark/streaming/croises.py (#23), recopié ici pour que cette PR
+    ne dépende pas de l'autre : à factoriser dans common/ quand les deux seront fusionnées.
+    """
+    decode = F.coalesce(F.try_url_decode(F.regexp_replace(titre, r"\+", "%2B")), titre)
+    return F.regexp_replace(decode, "_", " ")
+
+
+def est_article(titre: Column) -> Column:
+    """Vrai pour une page qui n'est ni une page d'accueil, ni un espace de noms, ni une discussion."""
+    return ~titre.isin(*PAGES_ACCUEIL) & ~titre.rlike(MOTIF_ESPACES_DE_NOMS) & ~titre.rlike(MOTIF_DISCUSSION)
+
+
+def vues_du_jour(fait, dim_wiki, dim_acces, dim_temps, jour: date) -> DataFrame:
     """Une ligne par consultation du jour, avec les libellés des dimensions.
 
-    Colonnes : wiki, titre, acces, heure, jour_semaine, count_views.
+    Colonnes : wiki, acces, heure, jour_semaine, count_views. Pas de jointure avec dim_page (des millions
+    de pages) : les indicateurs 8 et 9 n'ont pas besoin du titre.
     """
     debut = datetime.combine(jour, time())
     du_jour = (F.col("ts") >= F.lit(debut)) & (F.col("ts") < F.lit(debut + timedelta(days=1)))
     return (
         fait.where(du_jour)
         .join(dim_wiki.select("id_wiki", "wiki"), "id_wiki")
-        .join(dim_page.select("id_page", "titre"), "id_page")
         .join(dim_acces, "id_acces")
         .join(dim_temps.select("ts", "heure", "jour_semaine"), "ts")
-        .select("wiki", "titre", "acces", "heure", "jour_semaine", "count_views")
+        .select("wiki", "acces", "heure", "jour_semaine", "count_views")
     )
 
 
-def indicateur7(vues: DataFrame) -> DataFrame:
-    """Top 20 des articles par wiki : wiki, titre (lisible), vues, rang."""
-    articles = vues.where(~F.col("titre").contains(":") & ~F.col("titre").isin(*PAGES_ACCUEIL))
-    par_page = articles.groupBy("wiki", "titre").agg(F.sum("count_views").alias("vues"))
+def indicateur7(top_pages: DataFrame) -> DataFrame:
+    """Top 20 des articles par wiki : wiki, titre (lisible), vues, rang.
+
+    top_pages : lake.gold.top_pages_jour du jour (date, wiki, titre, vues). Le batch a déjà gardé les 100
+    pages les plus vues par wiki ; on écarte les non-articles puis on garde 20 pages, comme le SQL.
+    """
+    articles = top_pages.where(est_article(F.col("titre")))
     rang = Window.partitionBy("wiki").orderBy(F.desc("vues"), F.asc("titre"))
+    lisible = titre_lisible(F.col("titre"))
     return (
-        par_page.withColumn("rang", F.row_number().over(rang))
+        articles.withColumn("rang", F.row_number().over(rang))
         .where(F.col("rang") <= TOP)
-        .select("wiki", F.regexp_replace("titre", "_", " ").alias("titre"), "vues", F.col("rang").cast("int"))
+        .select(
+            "wiki",
+            lisible.alias("titre"),
+            F.col("vues").cast("long").alias("vues"),
+            F.col("rang").cast("int"),
+        )
     )
 
 
@@ -110,18 +148,19 @@ def main() -> None:
     log = get_logger("load_gold")
     spark = creer_spark("load_gold", cfg=cfg)
 
-    t = {
-        nom: spark.table(cfg.table("gold", nom))
-        for nom in ("fait_consultation", "dim_page", "dim_wiki", "dim_acces", "dim_temps")
-    }
+    def lire(nom):
+        return spark.table(cfg.table("gold", nom))
+
+    top = lire("top_pages_jour").where(F.col("date") == F.lit(jour))
     vues = vues_du_jour(
-        t["fait_consultation"], t["dim_page"], t["dim_wiki"], t["dim_acces"], t["dim_temps"], jour
+        lire("fait_consultation"), lire("dim_wiki"), lire("dim_acces"), lire("dim_temps"), jour
     ).persist()
-    if vues.isEmpty():
+    if top.isEmpty() or vues.isEmpty():
         raise RuntimeError(f"Aucune consultation gold pour le {jour} : lancer d'abord silver_to_gold")
 
     # Quelques centaines de lignes au plus (7 wikis x 20 pages + 14 accès + 72 heures) : collect() suffit.
-    lignes = [[r.asDict() for r in f(vues).collect()] for f in (indicateur7, indicateur8, indicateur9)]
+    sources = ((indicateur7, top), (indicateur8, vues), (indicateur9, vues))
+    lignes = [[r.asDict() for r in calculer(source).collect()] for calculer, source in sources]
     actions = construire_documents(jour, *lignes)
     ecrits = envoyer(creer_client(cfg.elasticsearch_url), actions)
     log.info("%s : %d documents envoyés (ind7=%d ind8=%d ind9=%d)", jour, ecrits, *(len(x) for x in lignes))
