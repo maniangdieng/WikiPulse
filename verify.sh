@@ -77,12 +77,18 @@ if actif wikipulse-kafka; then
     if [ -z "$offsets" ]; then
         ko "topic $TOPIC introuvable"
     else
-        total=$(awk -F: '{s += $3} END {print s + 0}' <<<"$offsets")
+        # L'offset de fin ne diminue jamais : quand la rétention purge des messages, c'est l'offset
+        # de début qui avance. Messages présents = fin - début, partition par partition.
+        debuts=$(kexec /opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server localhost:9092 \
+            --topic "$TOPIC" --time earliest 2>/dev/null)
+        total=$(awk -F: 'NR == FNR {debut[$2] = $3; next} {s += $3 - debut[$2]} END {print s + 0}' \
+            <(echo "$debuts") <(echo "$offsets"))
         ok "$(wc -l <<<"$offsets") partition(s), $total message(s) conservés (rétention 24 h)"
         dernier_ts=0
         dernier_cle=""
         while IFS=: read -r _ partition fin; do
-            [ "${fin:-0}" -gt 0 ] || continue
+            debut=$(awk -F: -v p="$partition" '$2 == p {print $3}' <<<"$debuts")
+            [ "${fin:-0}" -gt "${debut:-0}" ] || continue     # partition vide (ou purgée)
             sortie=$(kexec /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 \
                 --topic "$TOPIC" --partition "$partition" --offset $((fin - 1)) --max-messages 1 \
                 --timeout-ms 10000 --formatter-property print.timestamp=true \
