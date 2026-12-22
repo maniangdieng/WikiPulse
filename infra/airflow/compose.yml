@@ -22,6 +22,7 @@ x-airflow-common: &airflow-common
   volumes:
     - ./airflow/dags:/opt/airflow/dags:ro
     - ./common:/opt/wikipulse/common:ro
+    - ./ingestion:/opt/wikipulse/ingestion:ro
     - airflow-logs:/opt/airflow/logs
     # Airflow lance les jobs dans les conteneurs Spark existants (#25).
     - /var/run/docker.sock:/var/run/docker.sock
@@ -103,6 +104,11 @@ services:
         condition: service_healthy
       airflow-init:
         condition: service_completed_successfully
+      # HDFS est nécessaire aux tâches d'ingestion, mais pas
+      # au démarrage indépendant du profil orchestration.
+      hdfs-init:
+        condition: service_completed_successfully
+        required: false
     healthcheck:
       test: ["CMD-SHELL", "airflow jobs check --job-type SchedulerJob --hostname \"$${HOSTNAME}\""]
       interval: 30s

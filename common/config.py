@@ -64,6 +64,14 @@ class Config:
         default_factory=lambda: _env("ELASTICSEARCH_URL", "http://elasticsearch:9200")
     )
 
+    # --- WebHDFS (issue #11) -------------------------------------------------------------------
+    webhdfs_url: str = field(
+        default_factory=lambda: _env("WEBHDFS_URL", "http://namenode:9870")
+    )
+    hadoop_user_name: str = field(
+        default_factory=lambda: _env("HADOOP_USER_NAME", "wikipulse")
+    )
+
     # --- Chemins HDFS --------------------------------------------------------------------------
     def chemin_bronze(self, source: str, jour: date | str) -> str:
         """Dossier HDFS d'une partition bronze, ex. /datalake/bronze/pageviews/date=2026-11-03."""
