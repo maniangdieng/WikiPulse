@@ -8,8 +8,8 @@ petit JSON lisible, donc versionnable et relu en review. Le tableau de bord regr
 indicateurs par question métier de la fiche de cadrage et se rafraîchit toutes les 30 s.
 Aucun champ d'identifiant d'utilisateur n'existe dans les index : uniquement des comptages.
 
-Après un réglage dans l'interface de Kibana, on peut remplacer le fichier par un export de Kibana
-(dashboard/exporter.sh) : le fichier du dépôt reste la source pour réimporter sur une machine vierge.
+Ce script est la seule source du fichier. Après un essai de réglage dans Kibana, dashboard/exporter.sh
+écrit un export local (non suivi par Git) : reporter le réglage ici puis régénérer.
 """
 
 from __future__ import annotations
@@ -145,7 +145,7 @@ def visualisations():
              "indicateur:ind8", _courbes("barres") | {"mode": "percentage"},
              "desktop et mobile-web : les fichiers Pageviews n'isolent pas l'application mobile."),
         _vis("wikipulse-vis-ind9", "9. Carte de chaleur des consultations (heure × jour de semaine, frwiki)", ba, "heatmap",
-             [_metrique(1, "sum", "vues", "Vues"), _termes(2, "segment", "heure", 24, libelle="Heure (UTC)"),
+             [_metrique(1, "sum", "vues", "Vues"), _agg(2, "histogram", "segment", field="heure", interval=1, min_doc_count=False, customLabel="Heure (UTC)"),
               _termes(3, "group", "jour_semaine", 7, libelle="Jour (1 = lundi)")],
              "indicateur:ind9 and wiki:frwiki", {"addLegend": True, "addTooltip": True}),
     ]  # fmt: skip
@@ -169,13 +169,16 @@ def tableau_de_bord(visuels):
         "wikipulse-vis-ind3": (0, 26, 16, 14), "wikipulse-vis-ind5": (16, 26, 20, 14), "wikipulse-vis-ind2": (36, 26, 12, 14),
         "wikipulse-vis-ind7": (0, 40, 20, 18), "wikipulse-vis-ind8": (20, 40, 12, 18), "wikipulse-vis-ind9": (32, 40, 16, 18),
     }  # fmt: skip
+    # Fenêtres d'une heure pour l'indicateur 6 : sur « now-1h », aucune fenêtre terminée ne serait visible.
+    periodes = {"wikipulse-vis-ind6": {"from": "now-3h", "to": "now"}}
     panneaux, references = [], []
     for i, visuel in enumerate(visuels):
         x, y, w, h = disposition[visuel["id"]]
         nom = f"panel_{i}"
+        reglages = {"timeRange": periodes[visuel["id"]]} if visuel["id"] in periodes else {}
         panneaux.append({
             "version": "8.19.0", "type": "visualization", "panelIndex": nom, "panelRefName": nom,
-            "gridData": {"x": x, "y": y, "w": w, "h": h, "i": nom}, "embeddableConfig": {},
+            "gridData": {"x": x, "y": y, "w": w, "h": h, "i": nom}, "embeddableConfig": reglages,
         })  # fmt: skip
         references.append({"name": nom, "type": "visualization", "id": visuel["id"]})
     return {

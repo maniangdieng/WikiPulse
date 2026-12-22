@@ -53,3 +53,4 @@ Thumbs.db
 .mypy_cache/
 # Archive brute du collecteur (champ user en clair : jamais dans Git)
 archive/
+dashboard/kibana_export.local.ndjson

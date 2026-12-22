@@ -2,6 +2,9 @@
 
 import importlib.util
 import json
+import os
+import shutil
+import subprocess
 from pathlib import Path
 
 RACINE = Path(__file__).parent.parent
@@ -79,3 +82,36 @@ def test_courbes_sans_fenetre_en_cours():
         "wikipulse-vis-ind6",
     ):
         assert 'fenetre_fin <= "now"' in requetes[id_], id_
+
+
+def test_indicateur_6_affiche_une_periode_plus_longue_que_sa_fenetre():
+    """Fenêtres d'une heure : sur « now-1h », aucune fenêtre terminée ne serait visible (#93)."""
+    objets = generer.objets()
+    tableau = next(o for o in objets if o["type"] == "dashboard")
+    panneaux = json.loads(tableau["attributes"]["panelsJSON"])
+    nom = next(r["name"] for r in tableau["references"] if r["id"] == "wikipulse-vis-ind6")
+    panneau = next(p for p in panneaux if p["panelRefName"] == nom)
+    assert panneau["embeddableConfig"]["timeRange"] == {"from": "now-3h", "to": "now"}
+
+
+def test_carte_de_chaleur_heures_en_ordre_numerique():
+    """Avec « terms », Kibana affiche 0, 1, 10, 11… 2 (#93)."""
+    ind9 = next(v for v in _visuels() if v["id"] == "wikipulse-vis-ind9")
+    aggs = json.loads(ind9["attributes"]["visState"])["aggs"]
+    heure = next(a for a in aggs if a["params"].get("field") == "heure")
+    assert (heure["type"], heure["params"]["interval"]) == ("histogram", 1)
+
+
+def test_exporter_ne_remplace_pas_le_fichier_genere(tmp_path):
+    """L'export de Kibana, d'un autre format, ne doit pas écraser le fichier versionné (#93)."""
+    (tmp_path / "dashboard").mkdir()
+    shutil.copy(RACINE / "dashboard" / "exporter.sh", tmp_path / "dashboard")
+    versionne = tmp_path / "dashboard" / "kibana_export.ndjson"
+    versionne.write_text("genere\n")
+    faux_curl = tmp_path / "curl"  # écrit « export » dans le fichier donné par -o
+    faux_curl.write_text('#!/bin/sh\nwhile [ "$1" != -o ]; do shift; done\necho export > "$2"\n')
+    faux_curl.chmod(0o755)
+    env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "ELASTIC_PASSWORD": "factice"}
+    subprocess.run(["bash", str(tmp_path / "dashboard" / "exporter.sh")], env=env, check=True)
+    assert versionne.read_text() == "genere\n"
+    assert (tmp_path / "dashboard" / "kibana_export.local.ndjson").read_text() == "export\n"
