@@ -5,7 +5,7 @@
 | `kibana_export.ndjson` | 3 vues de données, 10 visualisations, 1 tableau de bord (généré, versionné) |
 | `generer_export.py` | génère le fichier ci-dessus : `python dashboard/generer_export.py` |
 | `importer.sh` | crée le rôle `wikipulse_lecteur`, le compte `correcteur` (lecture seule) et importe le tableau |
-| `exporter.sh` | ré-exporte le tableau depuis Kibana après un réglage dans l'interface |
+| `exporter.sh` | exporte le tableau réglé dans Kibana vers `kibana_export.local.ndjson` (non suivi par Git) |
 
 ## Remettre en route sur une machine vierge
 
@@ -42,5 +42,6 @@ confidentielle du rapport.
 
 Le fichier est **généré par script** et testé contre les mappings (champs existants, 9 indicateurs, rafraîchissement 30 s),
 mais l'affichage réel dans Kibana 8.19 se vérifie en l'important sur la plateforme avec des données :
-si une visualisation s'affiche mal, la régler dans Kibana puis lancer `exporter.sh` et commiter le fichier.
+si une visualisation s'affiche mal, essayer le réglage dans Kibana, le lire avec `exporter.sh`, le reporter dans
+`generer_export.py`, puis relancer ce script et `importer.sh`.
 Les captures horodatées commentées du chapitre 8 se prennent à ce moment-là.
