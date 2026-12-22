@@ -1,8 +1,43 @@
 # Caddy : seul point d'entrée HTTPS (80/443), Let's Encrypt (plafond 0,05 Go)
 # Responsable : @maniangdieng — issue #31
-# Profil(s) : exposition   (ajouter aussi le profil « tout » à chaque service)
+# Profil(s) : exposition   (+ « tout »)
 #
-# Fichier à compléter dans l'issue. Copier le modèle de service de infra/README.md §3.
-# Tant qu'il ne contient aucun service, Compose l'ignore.
+# Routes et authentification : infra/caddy/Caddyfile ; réglages attendus des autres
+# services : infra/caddy/README.md.
 
-services: {}
+services:
+  caddy:
+    image: caddy:2.11.9-alpine          # existe en linux/arm64
+    container_name: wikipulse-caddy
+    profiles: [exposition, tout]
+    restart: unless-stopped
+    mem_limit: 50m
+    environment:
+      TZ: UTC
+      GOMEMLIMIT: 40MiB                 # le ramasse-miettes Go reste sous le plafond du conteneur
+      DOMAIN: ${DOMAIN:?à renseigner dans .env (localhost en local)}
+      ACME_EMAIL: ${ACME_EMAIL:?à renseigner dans .env}
+      CADDY_GRADER_USER: ${CADDY_GRADER_USER:-correcteur}
+      # Facultatif pour Compose (les autres profils démarrent sans) ; vide, Caddy refuse de démarrer.
+      CADDY_GRADER_PASSWORD_HASH: ${CADDY_GRADER_PASSWORD_HASH:-}
+    ports:
+      - "80:80"                         # seuls ports publiés de la plateforme (défi ACME HTTP + redirection)
+      - "443:443"
+    volumes:
+      - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data                # certificats : à conserver (limites de Let's Encrypt)
+      - caddy-config:/config
+    healthcheck:
+      # API d'administration de Caddy, joignable seulement dans le conteneur
+      test: ["CMD-SHELL", "wget -qO /dev/null http://127.0.0.1:2019/config/ || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+volumes:
+  caddy-data:
+  caddy-config:
