@@ -212,13 +212,9 @@ def _litteraux_sql():
     )
 
     def normaliser_motif(motif):
-        """Normalise les échappements des expressions régulières SQL."""
-
-        while "\\\\" in motif:
-            motif = motif.replace("\\\\", "\\")
-
+        """Convertit les échappements SQL en échappements Python."""
+        motif = motif.replace("\\\\", "\\")
         motif = re.sub(r"\\+_", "_", motif)
-
         return motif
 
     motifs_normalises = [normaliser_motif(m) for m in motifs]
@@ -260,6 +256,8 @@ def test_ind7_ecarte_les_non_articles_comme_le_sql(spark):
         ("enwiki", "Main_Page", 9999),
         ("enwiki", "User_talk:Bob", 9999),
         ("enwiki", "London", 500),
+        ("enwiki", "Talk:Dakar", 9999),
+        ("arwiki", "نقاش:دكار", 9999),
     ]
 
     top = spark.createDataFrame(

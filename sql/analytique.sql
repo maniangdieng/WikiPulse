@@ -29,9 +29,9 @@ FROM (
     'Xët_wu_njëkk'
     )
     AND titre_decode NOT RLIKE
-    '(?i)^(special|spécial|especial|spezial|خاص|jagleel|user|utilisateur|usuario|usuário|usuário\\\\(a\\\\)|benutzer|مستخدم|jëfandikukat|wikipedia|wikipédia|ويكيبيديا|file|fichier|archivo|datei|ficheiro|ملف|dencukaay|portal|portail|بوابة|category|catégorie|categoría|categoria|kategorie|تصنيف|wàll|ndimbal|help|aide|ayuda|ajuda|hilfe|template|modèle|plantilla|predefinição|vorlage|قالب|royuwaay):'
+    '(?i)^(special|spécial|especial|spezial|خاص|jagleel|user|utilisateur|usuario|usuário|usuário\\(a\\)|benutzer|مستخدم|jëfandikukat|wikipedia|wikipédia|ويكيبيديا|file|fichier|archivo|datei|ficheiro|ملف|dencukaay|portal|portail|بوابة|category|catégorie|categoría|categoria|kategorie|تصنيف|wàll|ndimbal|help|aide|ayuda|ajuda|hilfe|template|modèle|plantilla|predefinição|vorlage|قالب|royuwaay):'
     AND titre_decode NOT RLIKE
-    '(?i)^(discussion|discusión|discussão|diskussion|waxtaan)[^:]*:|^[^:]*_(talk|discussion|discusión|discussão|diskussion|نقاش|waxtaan)[^:]*:'
+    '(?i)^(talk|نقاش|discussion|discusión|discussão|diskussion|waxtaan)[^:]*:|^[^:]*_(talk|discussion|discusión|discussão|diskussion|نقاش|waxtaan)[^:]*:'
     ) pages_filtrees
 WHERE rang <= 20
 ORDER BY date, wiki, rang;

@@ -54,7 +54,7 @@ MOTIF_ESPACES_DE_NOMS = (
     r"modèle|plantilla|predefinição|vorlage|قالب|royuwaay):"
 )
 MOTIF_DISCUSSION = (
-    r"(?i)^(discussion|discusión|discussão|diskussion|waxtaan)[^:]*:"
+    r"(?i)^(talk|نقاش|discussion|discusión|discussão|diskussion|waxtaan)[^:]*:"
     r"|^[^:]*_(talk|discussion|discusión|discussão|diskussion|نقاش|waxtaan)[^:]*:"
 )
 
