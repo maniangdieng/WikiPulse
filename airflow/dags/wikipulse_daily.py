@@ -103,4 +103,6 @@ with DAG(
         "silver_to_gold.py",
     )
 
-    ingestion >> bronze >> silver >> gold
+    qualite = tache_spark("controles_qualite", "controles_qualite.py")
+
+    ingestion >> bronze >> silver >> gold >> qualite
