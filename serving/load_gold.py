@@ -50,26 +50,37 @@ PAGES_ACCUEIL = (
 MOTIF_ESPACES_DE_NOMS = (
     r"(?i)^(special|spécial|especial|spezial|خاص|jagleel|user|utilisateur|usuario|usuário|usuário\(a\)|benutzer|"
     r"مستخدم|jëfandikukat|wikipedia|wikipédia|ويكيبيديا|file|fichier|archivo|datei|ficheiro|ملف|dencukaay|portal|"
-    r"portail|بوابة|category|catégorie|categoría|categoria|kategorie|تصنيف|wàll|help|aide|ayuda|ajuda|hilfe|template|"
+    r"portail|بوابة|category|catégorie|categoría|categoria|kategorie|تصنيف|wàll|ndimbal|help|aide|ayuda|ajuda|hilfe|template|"
     r"modèle|plantilla|predefinição|vorlage|قالب|royuwaay):"
 )
-MOTIF_DISCUSSION = r"(?i)^[^:]*(talk|discussion|discusión|discussão|diskussion|نقاش|waxtaan)[^:]*:"
+MOTIF_DISCUSSION = (
+    r"(?i)^(discussion|discusión|discussão|diskussion|waxtaan)[^:]*:"
+    r"|^[^:]*_(talk|discussion|discusión|discussão|diskussion|نقاش|waxtaan)[^:]*:"
+)
+
+
+def decoder_titre(titre: Column) -> Column:
+    """Décode les caractères URL sans modifier les underscores."""
+    return F.coalesce(
+        F.try_url_decode(F.regexp_replace(titre, r"\+", "%2B")),
+        titre
+    )
 
 
 def titre_lisible(titre: Column) -> Column:
-    """Titre Pageviews -> titre affichable : « Caf%C3%A9_noir » devient « Café noir ».
-
-    Un « % » qui n'est pas un code valide (« 100% ») laisse le titre tel quel, et le « + » n'est pas lu
-    comme une espace. Même décodage que spark/streaming/croises.py (#23), recopié ici pour que cette PR
-    ne dépende pas de l'autre : à factoriser dans common/ quand les deux seront fusionnées.
-    """
-    decode = F.coalesce(F.try_url_decode(F.regexp_replace(titre, r"\+", "%2B")), titre)
-    return F.regexp_replace(decode, "_", " ")
+    """Convertit un titre décodé en titre affichable."""
+    return F.regexp_replace(decoder_titre(titre), "_", " ")
 
 
 def est_article(titre: Column) -> Column:
-    """Vrai pour une page qui n'est ni une page d'accueil, ni un espace de noms, ni une discussion."""
-    return ~titre.isin(*PAGES_ACCUEIL) & ~titre.rlike(MOTIF_ESPACES_DE_NOMS) & ~titre.rlike(MOTIF_DISCUSSION)
+    """Vrai si le titre décodé correspond à un article."""
+    titre_decode = decoder_titre(titre)
+
+    return (
+        ~titre_decode.isin(*PAGES_ACCUEIL)
+        & ~titre_decode.rlike(MOTIF_ESPACES_DE_NOMS)
+        & ~titre_decode.rlike(MOTIF_DISCUSSION)
+    )
 
 
 def vues_du_jour(fait, dim_wiki, dim_acces, dim_temps, jour: date) -> DataFrame:
