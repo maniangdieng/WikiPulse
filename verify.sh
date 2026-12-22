@@ -44,12 +44,18 @@ printf 'Machine : %s (%s)\n' "$(hostname)" "$(uname -m)"
 
 # ---------------------------------------------------------------------------------------------
 titre "1. Services Docker"
-# Tous les services du profil « tout » ; une tâche unique (hdfs-init, kafka-init…) terminée
-# avec le code 0 est normale.
+# Tous les services du profil « tout ». Une tâche unique (hdfs-init, kafka-init…) terminée avec le
+# code 0 est normale ; on la reconnaît à « restart: "no" » (règle §4.8 de infra/README.md). Un service
+# permanent arrêté, même avec le code 0 (collecteur, producteur…), est une panne.
 etats=$(docker compose ps -a --format '{{.Service}}|{{.State}}|{{.Health}}|{{.ExitCode}}' 2>/dev/null)
 nb_actifs=0
 services=$(docker compose config --services 2>/dev/null | sort)
 [ -n "$services" ] || ko "docker compose config a échoué (fichier .env complet ?)"
+taches_uniques=$(docker compose config --format json 2>/dev/null | python3 -c '
+import json, sys
+for nom, service in json.load(sys.stdin)["services"].items():
+    if service.get("restart") == "no":
+        print(nom)' 2>/dev/null)
 for service in $services; do
     ligne=$(grep "^${service}|" <<<"$etats" | head -1)
     IFS='|' read -r _ etat sante code <<<"$ligne"
@@ -59,8 +65,11 @@ for service in $services; do
         running\|starting)      avert "$service : démarre encore" ;;
         running\|*)             ko "$service : actif mais $sante" ;;
         exited\|*)
-            if [ "$code" = "0" ]; then ok "$service : tâche terminée (code 0)"
-            else ko "$service : arrêté (code $code)"; fi ;;
+            if [ "$code" = "0" ] && grep -qx "$service" <<<"$taches_uniques"; then
+                ok "$service : tâche terminée (code 0)"
+            else
+                ko "$service : arrêté (code $code)"
+            fi ;;
         *)                      ko "$service : $etat" ;;
     esac
 done
