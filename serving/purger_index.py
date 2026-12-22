@@ -17,7 +17,7 @@ from __future__ import annotations
 import argparse
 import os
 import re
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 RETENTION_JOURS = {"temps-reel": 14, "croise": 14, "batch": 120}
 
@@ -53,7 +53,9 @@ def main() -> None:
         basic_auth=("elastic", os.environ["ELASTIC_PASSWORD"]),
     )
     noms = [ligne["index"] for ligne in client.cat.indices(index="wikipulse-*", h="index", format="json")]
-    for nom in index_a_supprimer(noms, datetime.now(UTC).date()):
+    # timezone.utc et non datetime.UTC, absent de Python 3.10 (image Spark)
+    aujourdhui = datetime.now(timezone.utc).date()  # noqa: UP017
+    for nom in index_a_supprimer(noms, aujourdhui):
         print(("à supprimer : " if simuler else "suppression : ") + nom)
         if not simuler:
             client.indices.delete(index=nom)
