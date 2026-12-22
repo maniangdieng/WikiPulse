@@ -66,7 +66,7 @@ with DAG(
     dag_id="wikipulse_daily",
     description="Pipeline batch quotidien WikiPulse",
     start_date=pendulum.datetime(2026, 11, 1, 3, tz="UTC"),
-    end_date=pendulum.datetime(2026, 11, 21, 3, tz="UTC"),
+    end_date=pendulum.datetime(2026, 11, 14, 3, tz="UTC"),
     schedule="0 3 * * *",
     catchup=True,
     max_active_runs=1,
