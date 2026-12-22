@@ -132,6 +132,19 @@ Bronze conserve **tous** les wikis ; le volume batch exigé est compté sur bron
 ## Streaming (spark/streaming/streaming_job.py)
 
 - `spark.sql.shuffle.partitions` = 8, figé par le checkpoint (pour le changer : supprimer `/checkpoints/streaming_*`).
-- Déclenchement : un micro-lot toutes les 30 s.
-- Un checkpoint par indicateur : `streaming_ind1`, `streaming_ind2`, `streaming_ind3`.
+- Déclenchement : un micro-lot par minute (`INTERVALLE`). Mesuré sur x86 : un lot prend 35 à 60 s avec 4 requêtes,
+  Elasticsearch et Iceberg, donc 30 s ne tenait pas (revue #87). Les fenêtres de l'indicateur 1 restent d'une minute.
+- Quatre requêtes, chacune avec son checkpoint : `streaming_es_ind1`, `streaming_es_ind2`, `streaming_es_ind3`,
+  `streaming_es_ind6` (`streaming_ind*` pour la sortie console seule). Les indicateurs 4 et 5 n'ont pas de requête
+  propre : ils sont calculés dans le micro-lot de l'indicateur 1 (4) et de l'indicateur 3 (5), donc sans état ni
+  checkpoint supplémentaire.
 - Indicateur 3 : seulement les 7 wikis suivis (`WIKIS_SUIVIS`) et `namespace == 0` (articles).
+- Indicateur 6 : fenêtre d'une heure, pas d'une minute, 7 wikis suivis.
+- `STREAMING_SORTIE` : `console` (défaut), `elasticsearch`, `iceberg`, ou plusieurs séparées par une virgule
+  (`elasticsearch,iceberg` en production). Ajouter ou retirer une sortie ne change pas le checkpoint.
+- Elasticsearch : ind1 à ind3 dans `wikipulse-temps-reel-*`, ind4 à ind6 dans `wikipulse-croise-*`. `_id` =
+  SHA-1 de (indicateur, début de fenêtre, wiki[, titre]) : une fenêtre recalculée remplace son document.
+- Iceberg : `lake.gold.indicateurs_temps_reel` (`sql/gold_indicateurs.sql`), écrite en `MERGE` sur la même clé.
+- Références historiques (tables gold, reconstruites chaque jour par `spark/batch/references_historiques.py`) :
+  `ref_modifs_horaires` (ind4), `ref_vues_pages` (ind5), `ref_vues_horaires` (ind6). Détail du calcul :
+  [`rapport/indicateurs-croises.md`](rapport/indicateurs-croises.md).

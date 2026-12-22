@@ -85,3 +85,38 @@ téléchargé au premier lancement). Le premier micro-lot apparaît 4 à 6 min a
 - Limites connues : le job est lancé à la main (`docker exec -d`), donc il ne repart pas après un
   redémarrage de la machine (trous dans l'archive) ; et il n'y a ni compaction ni expiration des
   snapshots Iceberg. Les deux sont à traiter dans des issues séparées.
+
+## Indicateurs temps réel et croisés (#22, #23)
+
+Job continu : Kafka → fenêtres + watermark 10 min → Elasticsearch et `lake.gold.indicateurs_temps_reel`.
+Indicateurs 1 à 3 (#22), puis 4 à 6 croisés avec l'historique (#23) : voir
+[`docs/rapport/indicateurs-croises.md`](../docs/rapport/indicateurs-croises.md).
+
+Une seule fois, les tables gold et leurs références (la référence de l'indicateur 4 demande l'archive du
+flux, #14, et au moins une journée complète ; sans référence, les indicateurs 4 à 6 sont simplement absents) :
+
+```bash
+docker compose exec spark-worker /opt/spark/bin/spark-sql -f /opt/wikipulse/sql/gold_indicateurs.sql
+docker compose exec spark-worker /opt/spark/bin/spark-submit \
+  /opt/wikipulse/spark/batch/references_historiques.py --date 2026-12-18   # chaque jour (Airflow, #25)  ; --refs modifs : sans le gold étoile
+bash serving/installer_modeles.sh                                          # modèles d'index Elasticsearch
+```
+
+Lancement du job (mêmes contournements Kafka que « Flux → silver » ci-dessus, tant que #5 n'est pas corrigé) :
+
+```bash
+docker exec -d -e KAFKA_BOOTSTRAP=kafka:29092 -e STREAMING_SORTIE=elasticsearch,iceberg wikipulse-spark-worker sh -c \
+  "/opt/spark/bin/spark-submit --packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.1.4 \
+   --conf spark.jars.ivy=/tmp/.ivy2 /opt/wikipulse/spark/streaming/streaming_job.py > /tmp/streaming_job.log 2>&1"
+docker exec wikipulse-spark-worker grep -E "lot [0-9]+|ERROR|ignoré" /tmp/streaming_job.log
+```
+
+- `STREAMING_SORTIE=console` (défaut) affiche les lots sans rien écrire : pour essayer sans Elasticsearch.
+- Un croisement dont la référence manque ou ne se lit pas est journalisé (`ignoré`) et ne coupe pas les
+  indicateurs 1 à 3 ; il se rattrape au lot suivant.
+- Ressources : quatre requêtes se partagent 1 cœur et 512 Mo (`RESSOURCES`). Si un lot dépasse 1 minute (`INTERVALLE`), le suivant
+  attend : surveiller « Batch duration » dans l'interface Spark (`localhost:8080`) et allonger `INTERVALLE` au besoin.
+- Redémarrage : le checkpoint HDFS reprend aux bons offsets ; Elasticsearch (`_id` déterministe) et Iceberg
+  (`MERGE`) absorbent un lot rejoué sans doublon.
+- Limite connue : un `MERGE` Iceberg par minute produit beaucoup de petits fichiers et de snapshots. À traiter
+  par une maintenance (`rewrite_data_files`, `expire_snapshots`) dans une issue séparée.
