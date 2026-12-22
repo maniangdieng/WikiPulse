@@ -17,6 +17,7 @@ from spark.streaming.streaming_job import (
     croisement_ind4,
     croisement_ind5,
     croisement_ind6,
+    ecrire_iceberg,
     fabriquer_ecriture,
     lire_sorties,
     modifications_derniere_heure,
@@ -41,9 +42,10 @@ def test_lire_sorties_refuse_une_valeur_inconnue(valeur):
 
 def test_fusion_compare_les_titres_nuls_et_borne_les_partitions():
     sql = requete_fusion_indicateurs(
-        "lot", "lake.gold.indicateurs_temps_reel", "2026-12-10 12:00:00", "2026-12-10 12:05:00"
+        "lot", "lake.gold.indicateurs_temps_reel", "2026-12-10 12:00:00", "2026-12-10 12:05:00", "ind4"
     )
 
+    assert "t.indicateur = 'ind4'" in sql  # filtre fixe : deux requêtes en parallèle ne se bloquent pas
     assert "t.titre <=> s.titre" in sql
     assert "t.fenetre_debut >= TIMESTAMP '2026-12-10 12:00:00'" in sql
     assert "WHEN MATCHED THEN UPDATE SET *" in sql
@@ -73,6 +75,25 @@ def test_les_champs_de_chaque_indicateur_existent_dans_les_mappings():
 
     # Tout ce que Iceberg sait stocker doit pouvoir aller dans Elasticsearch (mapping « strict »).
     assert set(COLONNES_ICEBERG) <= champs["temps-reel"] | champs["croise"]
+
+
+@pytest.mark.spark
+def test_ecrire_iceberg_fige_le_lot_puis_tente_le_merge(spark):
+    """Sans Iceberg dans la session de test, le MERGE échoue sur la table absente : preuve que le lot
+    a été complété, figé (localCheckpoint) et exposé en vue avant la requête."""
+    from pyspark.errors import AnalysisException  # noqa: PLC0415
+    from pyspark.sql import functions as F  # noqa: PLC0415, N812
+
+    base = spark.createDataFrame(
+        [("frwiki", JEUDI_12H, JEUDI_12H, 3)],
+        "wiki string, fenetre_debut timestamp, fenetre_fin timestamp, nb_modifications bigint",
+    ).withColumn("indicateur", F.lit("ind1"))
+
+    with pytest.raises(AnalysisException):
+        ecrire_iceberg(base, "table_inexistante", "lot_essai", "ind1")
+
+    assert spark.table("lot_essai").columns == list(COLONNES_ICEBERG)
+    spark.catalog.dropTempView("lot_essai")
 
 
 @pytest.mark.spark

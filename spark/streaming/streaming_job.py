@@ -41,7 +41,9 @@ from spark.streaming import croises
 
 NOM_JOB = "streaming"
 
-INTERVALLE = "30 seconds"  # fréquence de calcul des micro-lots
+INTERVALLE = (
+    "1 minute"  # fréquence des micro-lots : 30 s ne tenait pas (lots de 35 à 60 s mesurés, revue #87)
+)
 
 # Le checkpoint fige ce nombre au premier lancement : pour le changer,
 # il faut supprimer les checkpoints sur HDFS (voir docs/conventions.md).
@@ -210,17 +212,20 @@ def completer_colonnes(df):
     return df.select(*colonnes)
 
 
-def requete_fusion_indicateurs(vue, table, debut_min, debut_max):
+def requete_fusion_indicateurs(vue, table, debut_min, debut_max, indicateur):
     """MERGE d'un lot dans la table gold : remplace la ligne d'une fenêtre déjà écrite.
 
     La clé d'une ligne est (indicateur, fenetre_debut, wiki, titre) ; `<=>` compare aussi les
     titres nuls (indicateurs sans page). Les bornes sur fenetre_debut limitent la lecture
-    aux partitions (jours) du lot.
+    aux partitions (jours) du lot. L'indicateur est aussi donné en clair dans le ON : plusieurs requêtes
+    du job font un MERGE en même temps dans la même table, et Iceberg ne les juge sans conflit que
+    si leurs filtres ne se recoupent pas (sinon « Found conflicting files » et le job s'arrête).
     """
     return f"""
         MERGE INTO {table} t
         USING {vue} s
-        ON t.indicateur = s.indicateur AND t.wiki = s.wiki AND t.fenetre_debut = s.fenetre_debut
+        ON t.indicateur = '{indicateur}' AND t.indicateur = s.indicateur
+           AND t.wiki = s.wiki AND t.fenetre_debut = s.fenetre_debut
            AND t.titre <=> s.titre
            AND t.fenetre_debut >= TIMESTAMP '{debut_min}' AND t.fenetre_debut <= TIMESTAMP '{debut_max}'
         WHEN MATCHED THEN UPDATE SET *
@@ -241,20 +246,21 @@ def lire_sorties(valeur: str | None = None) -> tuple[str, ...]:
 # --- Écriture -----------------------------------------------------------------------------------
 
 
-def ecrire_iceberg(base, table, vue):
-    """Fusionne les lignes dans lake.gold.indicateurs_temps_reel. Renvoie le nombre de lignes."""
-    complet = completer_colonnes(base).persist()
-    try:
-        bornes = complet.agg(
-            F.min("fenetre_debut").alias("mini"), F.max("fenetre_debut").alias("maxi")
-        ).first()
-        if bornes["mini"] is None:
-            return 0
-        complet.createOrReplaceTempView(vue)
-        complet.sparkSession.sql(requete_fusion_indicateurs(vue, table, bornes["mini"], bornes["maxi"]))
-        return complet.count()
-    finally:
-        complet.unpersist()
+def ecrire_iceberg(base, table, vue, indicateur):
+    """Fusionne les lignes d'un indicateur dans lake.gold.indicateurs_temps_reel. Renvoie leur nombre.
+
+    `localCheckpoint` fige le lot : avec `persist`, le plan du lot gardait une référence aux tables de
+    référence Iceberg et le MERGE échouait (« No plan for TableReference »).
+    """
+    complet = completer_colonnes(base).localCheckpoint()
+    bornes = complet.agg(F.min("fenetre_debut").alias("mini"), F.max("fenetre_debut").alias("maxi")).first()
+    if bornes["mini"] is None:
+        return 0
+    complet.createOrReplaceTempView(vue)
+    complet.sparkSession.sql(
+        requete_fusion_indicateurs(vue, table, bornes["mini"], bornes["maxi"], indicateur)
+    )
+    return complet.count()
 
 
 def publier(df, nom, famille, cles_id, cfg, sorties, numero_lot, log):
@@ -270,7 +276,7 @@ def publier(df, nom, famille, cles_id, cfg, sorties, numero_lot, log):
             log.info("lot %d : %d documents Elasticsearch (%s)", numero_lot, ecrits, nom)
         if "iceberg" in sorties:
             vue = f"lot_{nom}_{numero_lot}"
-            fusionnees = ecrire_iceberg(base, cfg.table("gold", "indicateurs_temps_reel"), vue)
+            fusionnees = ecrire_iceberg(base, cfg.table("gold", "indicateurs_temps_reel"), vue, nom)
             log.info("lot %d : %d lignes Iceberg (%s)", numero_lot, fusionnees, nom)
     finally:
         base.unpersist()

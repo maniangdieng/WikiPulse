@@ -132,7 +132,8 @@ Bronze conserve **tous** les wikis ; le volume batch exigé est compté sur bron
 ## Streaming (spark/streaming/streaming_job.py)
 
 - `spark.sql.shuffle.partitions` = 8, figé par le checkpoint (pour le changer : supprimer `/checkpoints/streaming_*`).
-- Déclenchement : un micro-lot toutes les 30 s.
+- Déclenchement : un micro-lot par minute (`INTERVALLE`). Mesuré sur x86 : un lot prend 35 à 60 s avec 4 requêtes,
+  Elasticsearch et Iceberg, donc 30 s ne tenait pas (revue #87). Les fenêtres de l'indicateur 1 restent d'une minute.
 - Quatre requêtes, chacune avec son checkpoint : `streaming_es_ind1`, `streaming_es_ind2`, `streaming_es_ind3`,
   `streaming_es_ind6` (`streaming_ind*` pour la sortie console seule). Les indicateurs 4 et 5 n'ont pas de requête
   propre : ils sont calculés dans le micro-lot de l'indicateur 1 (4) et de l'indicateur 3 (5), donc sans état ni

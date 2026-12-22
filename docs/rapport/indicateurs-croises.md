@@ -8,7 +8,7 @@ Matière du chapitre 7 du rapport (job de streaming) et de la question métier 2
 ## Principe : jointure stream-statique légère
 
 Le streaming ne rejoue jamais l'historique. Un job batch quotidien le **pré-agrège** dans trois petites tables gold
-(« références ») ; à chaque micro-lot de 30 s, le job joint le lot (quelques centaines de lignes) à la référence
+(« références ») ; à chaque micro-lot (une minute), le job joint le lot (quelques centaines de lignes) à la référence
 relue dans Iceberg. Le calcul reste léger sur 2 OCPU, et la logique est testable sans cluster : ce sont des
 fonctions `DataFrame -> DataFrame`.
 

@@ -114,9 +114,9 @@ docker exec wikipulse-spark-worker grep -E "lot [0-9]+|ERROR|ignoré" /tmp/strea
 - `STREAMING_SORTIE=console` (défaut) affiche les lots sans rien écrire : pour essayer sans Elasticsearch.
 - Un croisement dont la référence manque ou ne se lit pas est journalisé (`ignoré`) et ne coupe pas les
   indicateurs 1 à 3 ; il se rattrape au lot suivant.
-- Ressources : quatre requêtes se partagent 1 cœur et 512 Mo (`RESSOURCES`). Si un lot dépasse 30 s, le suivant
+- Ressources : quatre requêtes se partagent 1 cœur et 512 Mo (`RESSOURCES`). Si un lot dépasse 1 minute (`INTERVALLE`), le suivant
   attend : surveiller « Batch duration » dans l'interface Spark (`localhost:8080`) et allonger `INTERVALLE` au besoin.
 - Redémarrage : le checkpoint HDFS reprend aux bons offsets ; Elasticsearch (`_id` déterministe) et Iceberg
   (`MERGE`) absorbent un lot rejoué sans doublon.
-- Limite connue : un `MERGE` Iceberg toutes les 30 s produit beaucoup de petits fichiers et de snapshots. À traiter
+- Limite connue : un `MERGE` Iceberg par minute produit beaucoup de petits fichiers et de snapshots. À traiter
   par une maintenance (`rewrite_data_files`, `expire_snapshots`) dans une issue séparée.
