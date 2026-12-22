@@ -19,17 +19,18 @@ def nom_index(famille, jour):
     return f"wikipulse-{famille}-{jour[:10].replace('-', '.')}"
 
 
-def construire_actions(lignes, famille, cles_id):
+def construire_actions(lignes, famille, cles_id, champ_date="fenetre_debut"):
     """Transforme des lignes (dictionnaires) en actions d'indexation.
 
-    cles_id : les colonnes qui identifient une ligne, par exemple
-    ("indicateur", "fenetre_debut", "wiki").
+    cles_id    : les colonnes qui identifient une ligne, par exemple
+                 ("indicateur", "fenetre_debut", "wiki").
+    champ_date : la colonne qui donne le jour de l'index (« jour » pour les indicateurs batch).
     """
     actions = []
     for ligne in lignes:
         actions.append(
             {
-                "_index": nom_index(famille, ligne["fenetre_debut"]),
+                "_index": nom_index(famille, ligne[champ_date]),
                 "_id": fabriquer_id(*(ligne[cle] for cle in cles_id)),
                 "_source": ligne,
             }

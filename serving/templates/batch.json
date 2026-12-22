@@ -1,0 +1,30 @@
+{
+  "index_patterns": ["wikipulse-batch-*"],
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0
+    },
+    "aliases": {
+      "wikipulse-batch": {}
+    },
+    "mappings": {
+      "dynamic": "strict",
+      "properties": {
+        "indicateur":  { "type": "keyword" },
+        "jour":        { "type": "date", "format": "yyyy-MM-dd" },
+        "wiki":        { "type": "keyword" },
+        "titre": {
+          "type": "text",
+          "fields": { "keyword": { "type": "keyword", "ignore_above": 512 } }
+        },
+        "rang":        { "type": "integer" },
+        "acces":       { "type": "keyword" },
+        "heure":       { "type": "integer" },
+        "jour_semaine": { "type": "integer" },
+        "vues":        { "type": "long" },
+        "part_vues":   { "type": "double" }
+      }
+    }
+  }
+}

@@ -10,17 +10,29 @@
 SELECT date, wiki, rang, titre, vues
 FROM (
     SELECT date, wiki, titre, vues,
-           ROW_NUMBER() OVER (PARTITION BY date, wiki ORDER BY vues DESC, titre) AS rang
-    -- Le batch (silver_to_gold.py) a déjà gardé les 100 pages les plus vues par wiki et par jour.
+    ROW_NUMBER() OVER (
+    PARTITION BY date, wiki
+    ORDER BY vues DESC, titre
+    ) AS rang
+    FROM (
+    SELECT date, wiki, titre, vues,
+    COALESCE(
+    try_url_decode(regexp_replace(titre, '\\+', '%2B')),
+    titre
+    ) AS titre_decode
     FROM lake.gold.top_pages_jour
-    -- On écarte ici les pages qui ne sont pas des articles.
-    WHERE titre NOT IN ('-', 'Main_Page', 'Wikipédia:Accueil_principal', 'Wikipedia:Portada',
-                          'Wikipedia:Hauptseite', 'الصفحة_الرئيسة', 'Wikipédia:Página_principal',
-                          'Xët_wu_njëkk')
-      AND titre NOT RLIKE '(?i)^(special|spécial|especial|spezial|خاص|jagleel|user|utilisateur|usuario|usuário|usuário\\(a\\)|benutzer|مستخدم|jëfandikukat|wikipedia|wikipédia|ويكيبيديا|file|fichier|archivo|datei|ficheiro|ملف|dencukaay|portal|portail|بوابة|category|catégorie|categoría|categoria|kategorie|تصنيف|wàll|help|aide|ayuda|ajuda|hilfe|template|modèle|plantilla|predefinição|vorlage|قالب|royuwaay):'
-      -- Pages de discussion, simples (Talk:) ou composées (User_talk:, Benutzer_Diskussion:…).
-      AND titre NOT RLIKE '(?i)^[^:]*(talk|discussion|discusión|discussão|diskussion|نقاش|waxtaan)[^:]*:'
-)
+    ) pages_decodees
+    WHERE titre_decode NOT IN (
+    '-', 'Main_Page', 'Wikipédia:Accueil_principal',
+    'Wikipedia:Portada', 'Wikipedia:Hauptseite',
+    'الصفحة_الرئيسة', 'Wikipédia:Página_principal',
+    'Xët_wu_njëkk'
+    )
+    AND titre_decode NOT RLIKE
+    '(?i)^(special|spécial|especial|spezial|خاص|jagleel|user|utilisateur|usuario|usuário|usuário\\(a\\)|benutzer|مستخدم|jëfandikukat|wikipedia|wikipédia|ويكيبيديا|file|fichier|archivo|datei|ficheiro|ملف|dencukaay|portal|portail|بوابة|category|catégorie|categoría|categoria|kategorie|تصنيف|wàll|ndimbal|help|aide|ayuda|ajuda|hilfe|template|modèle|plantilla|predefinição|vorlage|قالب|royuwaay):'
+    AND titre_decode NOT RLIKE
+    '(?i)^(talk|نقاش|discussion|discusión|discussão|diskussion|waxtaan)[^:]*:|^[^:]*_(talk|discussion|discusión|discussão|diskussion|نقاش|waxtaan)[^:]*:'
+    ) pages_filtrees
 WHERE rang <= 20
 ORDER BY date, wiki, rang;
 
