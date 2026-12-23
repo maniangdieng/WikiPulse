@@ -17,5 +17,9 @@ line-length = 110
 target-version = "py311"
 extend-exclude = ["airflow/logs"]
 
+[tool.ruff.lint.per-file-ignores]
+# Notebook : GROUPE d'abord (première cellule), et requêtes recopiées telles quelles de sql/.
+"*.ipynb" = ["E402", "E501"]
+
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP"]
