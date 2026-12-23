@@ -19,6 +19,15 @@ Puis ouvrir `http://localhost:5601/app/dashboards` (en production : `https://<do
 Le mot de passe du compte `correcteur` est `KIBANA_GRADER_PASSWORD` dans `.env` ; il est transmis dans l'annexe
 confidentielle du rapport.
 
+## Sur le serveur DataPulse (espace `g3`)
+
+```bash
+GROUPE=g3 KIBANA_USER=g3eM KIBANA_PASSWORD=... bash dashboard/importer.sh
+```
+
+Les vues de données lisent alors `g3-temps-reel`, `g3-croise` et `g3-batch`. Aucun rôle ni compte n'est
+créé (pas de droits d'administration). Ajouter `KIBANA_INSECURE=1` seulement si curl refuse le certificat.
+
 ## Contenu, par question métier (fiche de cadrage)
 
 | Question | Visualisations | Index |

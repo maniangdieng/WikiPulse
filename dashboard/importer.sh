@@ -12,6 +12,31 @@ if [ -f "$fichier_env" ]; then
   set +a
 fi
 
+# Serveur partagé DataPulse (#99) : pas de droits d'administration, donc ni rôle ni compte à créer ;
+# on importe seulement dans l'espace du groupe avec un compte g3eM.
+#   GROUPE=g3 KIBANA_USER=g3eM KIBANA_PASSWORD=... bash dashboard/importer.sh
+if [ -n "${GROUPE:-}" ]; then
+  : "${KIBANA_USER:?compte du serveur (g3e1 à g3e4)}"
+  : "${KIBANA_PASSWORD:?mot de passe de ce compte}"
+  base="${KIBANA_URL_SERVEUR:-https://10.158.31.80/kibana}/s/${GROUPE}"
+  tls=()
+  # Certificat auto-signé : à n'activer que si curl le refuse.
+  [ "${KIBANA_INSECURE:-}" = "1" ] && tls=(--insecure)
+  export_groupe="$(mktemp)"
+  trap 'rm -f "$export_groupe"' EXIT
+  GROUPE="$GROUPE" python3 "$racine/dashboard/generer_export.py" --sortie "$export_groupe"
+  reponse="$(curl -fsS ${tls[@]+"${tls[@]}"} -u "${KIBANA_USER}:${KIBANA_PASSWORD}" -X POST -H 'kbn-xsrf: true' \
+    "${base}/api/saved_objects/_import?overwrite=true" \
+    -F "file=@${export_groupe};filename=kibana_export.ndjson")"
+  echo "$reponse"
+  # Kibana répond 200 même si des objets sont refusés.
+  case "$reponse" in
+    *'"success":true'*) echo "Terminé : ${base}/app/dashboards" ;;
+    *) echo "Import incomplet : voir la réponse ci-dessus." >&2; exit 1 ;;
+  esac
+  exit 0
+fi
+
 ES_URL="${ELASTICSEARCH_URL_LOCAL:-http://localhost:9200}"
 KIBANA_URL="${KIBANA_URL_LOCAL:-http://localhost:5601}"
 : "${ELASTIC_PASSWORD:?à renseigner dans .env}"
