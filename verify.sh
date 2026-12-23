@@ -224,7 +224,8 @@ else:
                 avert(f"{dag['dag_id']}{pause} : aucun run")
                 continue
             run = runs[0]
-            texte = f"{dag['dag_id']}{pause} : dernier run {run['state']} ({run.get('logical_date') or run.get('run_after')})"
+            quand = run.get("logical_date") or run.get("run_after")
+            texte = f"{dag['dag_id']}{pause} : dernier run {run['state']} ({quand})"
             {"success": ok, "running": ok, "queued": avert}.get(run["state"], ko)(texte)
     except Exception as erreur:  # noqa: BLE001
         ko(f"Airflow injoignable ou refus sur {airflow} ({raison(erreur)})")
@@ -239,7 +240,8 @@ except RuntimeError as erreur:
     avert(f"{erreur} : contrôle Elasticsearch sauté")
 if identifiants:
     try:
-        index = http(f"{es}/_cat/indices/{cfg.prefixe_index}*?format=json&h=index,docs.count&s=index", auth=identifiants)
+        url = f"{es}/_cat/indices/{cfg.prefixe_index}*?format=json&h=index,docs.count&s=index"
+        index = http(url, auth=identifiants)
         if not index:
             ko(f"aucun index {cfg.prefixe_index}*")
         else:

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# verify.sh — état de la plateforme WikiPulse en moins de 2 minutes (issue #30, étape 9.1)
+# infra/verifier_compose.sh — état de la plateforme WikiPulse locale (Docker Compose) en moins de 2 minutes
+# (issue #30, étape 9.1). Lancé par ./verify.sh quand docker est disponible et GROUPE vide ; sur le
+# serveur partagé DataPulse, ./verify.sh utilise sa version sans Docker (#95, #101).
 #
-# Usage : ./verify.sh            (depuis n'importe quel dossier, sur la machine qui fait tourner Docker)
+# Usage : ./verify.sh  ou  bash infra/verifier_compose.sh  (sur la machine qui fait tourner Docker)
 # Prérequis : docker (avec compose), python3.
 # Code de retour : 0 si aucun contrôle n'est en échec [ KO ], 1 sinon. Les avertissements [ !! ]
 # (service qui démarre, donnée un peu ancienne) ne changent pas le code de retour.
@@ -9,7 +11,7 @@
 # Aucun secret n'est affiché : les mots de passe restent dans les conteneurs (variables d'environnement).
 
 set -uo pipefail
-cd "$(dirname "$0")" || exit 1
+cd "$(dirname "$0")/.." || exit 1
 export COMPOSE_PROFILES=tout
 
 TOPIC="wiki.recentchange"
