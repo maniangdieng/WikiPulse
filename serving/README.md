@@ -15,8 +15,8 @@ Modèle de données : [`docs/rapport/modele-elasticsearch.md`](../docs/rapport/m
 ```bash
 bash serving/installer_modeles.sh
 docker compose exec spark-worker /opt/spark/bin/spark-submit /opt/wikipulse/serving/load_gold.py --date 2026-11-03
-python serving/purger_index.py --simuler        # puis sans --simuler
-python serving/mesurer_requetes.py              # code de sortie 1 si une requête dépasse 1 s
+python -m serving.purger_index --simuler        # puis sans --simuler (depuis la racine du dépôt)
+python -m serving.mesurer_requetes              # code de sortie 1 si une requête dépasse 1 s
 ```
 
 `load_gold.py` est relancé pour chaque jour par le DAG quotidien (#25). `ELASTIC_PASSWORD` doit être défini dans

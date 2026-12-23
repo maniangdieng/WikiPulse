@@ -1,6 +1,5 @@
 """Contrôle de fraîcheur des indicateurs du streaming (issue #27)."""
 
-import os
 from datetime import UTC, datetime
 
 import requests
@@ -8,7 +7,7 @@ import requests
 from common.config import charger_config
 from common.logs import get_logger
 
-ALIAS_TEMPS_REEL = "wikipulse-temps-reel"
+FAMILLE_TEMPS_REEL = "temps-reel"  # alias wikipulse-temps-reel, g3-temps-reel sur le serveur
 SEUIL_MINUTES = 5
 
 
@@ -28,9 +27,9 @@ def dernier_horodatage():
     }
 
     reponse = requests.post(
-        f"{cfg.elasticsearch_url.rstrip('/')}/{ALIAS_TEMPS_REEL}/_search",
+        f"{cfg.elasticsearch_url.rstrip('/')}/{cfg.alias_es(FAMILLE_TEMPS_REEL)}/_search",
         json=requete,
-        auth=("elastic", os.environ["ELASTIC_PASSWORD"]),
+        auth=cfg.identifiants_es(),
         timeout=10,
     )
 

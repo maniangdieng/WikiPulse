@@ -1,7 +1,8 @@
 """Envoi de documents dans Elasticsearch (streaming, puis load_gold.py)."""
 
 import hashlib
-import os
+
+from common.config import charger_config
 
 
 def fabriquer_id(*valeurs):
@@ -15,8 +16,11 @@ def fabriquer_id(*valeurs):
 
 
 def nom_index(famille, jour):
-    """('temps-reel', '2026-12-15T12:01:00Z') -> 'wikipulse-temps-reel-2026.12.15'."""
-    return f"wikipulse-{famille}-{jour[:10].replace('-', '.')}"
+    """('temps-reel', '2026-12-15T12:01:00Z') -> 'wikipulse-temps-reel-2026.12.15'.
+
+    Le préfixe vient de common.config : g3-temps-reel-… sur le serveur DataPulse (#95).
+    """
+    return f"{charger_config().alias_es(famille)}-{jour[:10].replace('-', '.')}"
 
 
 def construire_actions(lignes, famille, cles_id, champ_date="fenetre_debut"):
@@ -39,10 +43,10 @@ def construire_actions(lignes, famille, cles_id, champ_date="fenetre_debut"):
 
 
 def creer_client(url):
-    """Client Elasticsearch ; le mot de passe vient de la variable ELASTIC_PASSWORD."""
+    """Client Elasticsearch ; compte elastic (ELASTIC_PASSWORD) en local, g3 (ES_PASSWORD) sur le serveur."""
     from elasticsearch import Elasticsearch  # import tardif : le reste marche sans la bibliothèque
 
-    return Elasticsearch(url, basic_auth=("elastic", os.environ["ELASTIC_PASSWORD"]))
+    return Elasticsearch(url, basic_auth=charger_config().identifiants_es())
 
 
 def envoyer(client, actions):

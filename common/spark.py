@@ -53,6 +53,7 @@ def creer_spark(
     - conf : options Spark supplémentaires (par exemple les plafonds de ressources d'un job streaming
       qui doit cohabiter avec un autre sur le worker).
     - master : par défaut celui de la configuration (cluster Docker) ; "local[*]" pour un essai.
+    - Avec GROUPE (serveur DataPulse, #95) : le master et le catalogue lake viennent du serveur.
     - Les jars Iceberg sont fournis par l'image Spark. Hors de cette image (essai local avec
       Iceberg), définir SPARK_TELECHARGER_JARS=1 pour les télécharger via spark.jars.packages
       (nécessite Internet) ; sinon aucun téléchargement n'est tenté.
@@ -60,12 +61,16 @@ def creer_spark(
     from pyspark.sql import SparkSession  # import tardif : common reste utilisable sans pyspark
 
     cfg = cfg or charger_config()
-    builder = (
-        SparkSession.builder.appName(f"wikipulse-{nom_appli}")
-        .master(master or cfg.spark_master)
-        .config("spark.sql.session.timeZone", "UTC")
+    serveur = bool(cfg.groupe)
+    builder = SparkSession.builder.appName(f"{cfg.groupe or 'wikipulse'}-{nom_appli}").config(
+        "spark.sql.session.timeZone", "UTC"
     )
-    if iceberg:
+    # Sur le serveur DataPulse, spark-submit fixe déjà le master (local[1] pour le streaming, cluster
+    # partagé pour le batch) : on ne le remplace que si l'appelant en demande un explicitement.
+    if master or not serveur:
+        builder = builder.master(master or cfg.spark_master)
+    # Le serveur fournit aussi le catalogue lake : le redéfinir le pointerait vers notre catalogue REST.
+    if iceberg and not serveur:
         if telecharger_jars():
             builder = builder.config("spark.jars.packages", ICEBERG_RUNTIME)
         for cle, valeur in options_iceberg(cfg).items():

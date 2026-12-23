@@ -1,9 +1,10 @@
 """Rétention des index Elasticsearch : supprime les index quotidiens trop anciens (#24).
 
-    python serving/purger_index.py --simuler     # affiche ce qui serait supprimé
-    python serving/purger_index.py               # supprime
+    python -m serving.purger_index --simuler     # affiche ce qui serait supprimé
+    python -m serving.purger_index               # supprime
 
-La date est lue dans le nom de l'index (wikipulse-<famille>-AAAA.MM.JJ), pas dans sa date de création :
+La date est lue dans le nom de l'index (wikipulse-<famille>-AAAA.MM.JJ, g3-… sur le serveur DataPulse),
+pas dans sa date de création :
 un index batch rechargé aujourd'hui pour le 1er novembre reste daté du 1er novembre. Seuls les index
 qui portent ce motif sont concernés ; les alias, Kibana et les index système ne sont jamais touchés.
 
@@ -15,20 +16,31 @@ fixe du 1er au 14 novembre et doivent rester interrogeables pendant toute la fen
 from __future__ import annotations
 
 import argparse
-import os
 import re
 from datetime import date, datetime, timedelta, timezone
 
+from common.config import charger_config
+
 RETENTION_JOURS = {"temps-reel": 14, "croise": 14, "batch": 120}
 
-MOTIF = re.compile(r"^wikipulse-(?P<famille>[a-z-]+)-(?P<annee>\d{4})\.(?P<mois>\d{2})\.(?P<jour>\d{2})$")
+def motif(prefixe: str) -> re.Pattern[str]:
+    """Nom d'un index quotidien du groupe : <prefixe><famille>-AAAA.MM.JJ."""
+    return re.compile(
+        rf"^{re.escape(prefixe)}(?P<famille>[a-z-]+)-(?P<annee>\d{{4}})\.(?P<mois>\d{{2}})\.(?P<jour>\d{{2}})$"
+    )
 
 
-def index_a_supprimer(noms, aujourdhui: date, retention=RETENTION_JOURS) -> list[str]:
-    """Noms d'index plus vieux que la durée de rétention de leur famille (triés)."""
+def index_a_supprimer(
+    noms, aujourdhui: date, retention=RETENTION_JOURS, prefixe: str | None = None
+) -> list[str]:
+    """Noms d'index plus vieux que la durée de rétention de leur famille (triés).
+
+    prefixe : par défaut celui de common.config (wikipulse-, ou g3- sur le serveur).
+    """
+    modele = motif(charger_config().prefixe_index if prefixe is None else prefixe)
     a_supprimer = []
     for nom in noms:
-        trouve = MOTIF.match(nom)
+        trouve = modele.match(nom)
         if not trouve or trouve["famille"] not in retention:
             continue
         try:
@@ -47,12 +59,14 @@ def main() -> None:
     parser.add_argument("--simuler", action="store_true", help="affiche sans supprimer")
     simuler = parser.parse_args().simuler
 
+    cfg = charger_config()
     client = Elasticsearch(
-        os.environ.get("ELASTICSEARCH_URL_LOCAL")
-        or os.environ.get("ELASTICSEARCH_URL", "http://localhost:9200"),
-        basic_auth=("elastic", os.environ["ELASTIC_PASSWORD"]),
+        cfg.url_es_scripts(),
+        basic_auth=cfg.identifiants_es(),
     )
-    noms = [ligne["index"] for ligne in client.cat.indices(index="wikipulse-*", h="index", format="json")]
+    # Uniquement nos index : sur le serveur partagé, le compte g3 ne voit et ne supprime que g3-*.
+    lignes = client.cat.indices(index=f"{cfg.prefixe_index}*", h="index", format="json")
+    noms = [ligne["index"] for ligne in lignes]
     # timezone.utc et non datetime.UTC, absent de Python 3.10 (image Spark)
     aujourdhui = datetime.now(timezone.utc).date()  # noqa: UP017
     for nom in index_a_supprimer(noms, aujourdhui):
