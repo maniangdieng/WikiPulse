@@ -6,6 +6,33 @@ et ce qu'un autre consomme. Les mêmes valeurs sont définies en Python dans
 
 Toute modification de ce document passe par une PR relue par les membres concernés.
 
+## 0. Deux jeux de noms : nos postes et le serveur partagé DataPulse
+
+L'enseignante met à disposition un serveur partagé par les six groupes (`https://10.158.31.80/`,
+conventions du 8 décembre 2026, #101). Chaque groupe y a son espace `g3` et les noms y sont imposés.
+La variable **`GROUPE`** choisit le jeu de noms (`common/config.py`, #95) :
+
+| Ressource | Sans `GROUPE` (postes, CI, Docker Compose) | `GROUPE=g3` (serveur DataPulse) | Variable du serveur acceptée |
+|---|---|---|---|
+| Lac HDFS | `/datalake/…` | `/datalake/g3/…` | `DATALAKE_DIR` |
+| Checkpoints | `/checkpoints/<job>` | `/datalake/g3/_checkpoints/<job>` | `CHECKPOINT_DIR` |
+| Tables Iceberg | `lake.silver.pageviews` | `lake.g3_silver.pageviews` | `ICEBERG_NAMESPACE_PREFIX` |
+| Topic Kafka | `wiki.recentchange` | `g3.events` | `KAFKA_TOPIC` |
+| Index Elasticsearch | `wikipulse-<famille>-AAAA.MM.JJ`, alias `wikipulse-<famille>` | `g3-<famille>-…`, alias `g3-<famille>` | `ES_INDEX_PREFIX` |
+| Compte Elasticsearch | `elastic` / `ELASTIC_PASSWORD` | `g3` / `ES_PASSWORD` | `ES_USERNAME`, `ES_PASSWORD` |
+| Sel de pseudonymisation | `PSEUDO_SALT` | `HASH_SALT` | `HASH_SALT` |
+| Spark | master et catalogue `lake` définis par `common/spark.py` | fournis par le serveur, jamais redéfinis | — |
+
+- Toujours passer par `cfg.table(zone, nom)`, `cfg.espace(zone)`, `cfg.alias_es(famille)`,
+  `cfg.identifiants_es()` et `TOPIC_RECENTCHANGE` : aucun nom en dur dans le code.
+- Les scripts de `sql/` restent écrits avec `lake.<zone>` ; `spark-submit common/sql.py sql/<script>.sql`
+  les exécute dans l'espace du groupe.
+- **Les tâches Airflow du serveur ne reçoivent pas les variables du groupe** : le DAG passe `GROUPE=g3`
+  à chaque job (#97), ce qui suffit pour tous les noms ci-dessus.
+- Sur le serveur, n'écrire que dans notre espace (`/datalake/g3`, `lake.g3_*`, `g3.*`, `g3-*`).
+
+Les sections suivantes décrivent les noms locaux ; sur le serveur, appliquer ce tableau.
+
 ## 1. Temps
 
 - Tous les horodatages sont en **UTC** (conteneurs avec `TZ=UTC`, Spark avec

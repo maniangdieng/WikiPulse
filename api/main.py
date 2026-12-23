@@ -6,7 +6,8 @@ Routes :
   GET /indicateurs/part-bots                  indicateur 2 : part de robots / humains par wiki (5 min)
   GET /indicateurs/pages-top                  indicateur 3 : pages les plus modifiées sur 15 min
 
-Les données viennent de l'alias `wikipulse-temps-reel` (écrit par spark/streaming/streaming_job.py).
+Les données viennent de l'alias `wikipulse-temps-reel` (écrit par spark/streaming/streaming_job.py),
+`g3-temps-reel` sur le serveur DataPulse.
 Aucun identifiant d'utilisateur n'existe dans ces index : l'API ne renvoie que des comptages.
 Documentation OpenAPI : /docs (Swagger) et /openapi.json.
 """
@@ -18,7 +19,11 @@ from typing import Annotated
 from elasticsearch import Elasticsearch
 from fastapi import Depends, FastAPI, HTTPException, Query, Response
 
-ALIAS = "wikipulse-temps-reel"
+# Même règle que common/config.py (#95), recopiée ici car l'image de l'API ne contient que api/ :
+# sans GROUPE, noms locaux ; avec GROUPE=g3 (serveur DataPulse), index g3-* et compte g3.
+_GROUPE = os.environ.get("GROUPE", "").strip()
+ALIAS = os.environ.get("ES_INDEX_PREFIX", "").strip() or (f"{_GROUPE}-" if _GROUPE else "wikipulse-")
+ALIAS += "temps-reel"
 FORMAT_DATE = "%Y-%m-%dT%H:%M:%SZ"  # même format que le job streaming (UTC)
 
 MINUTES_MAX = 240
@@ -41,7 +46,10 @@ def get_client() -> Elasticsearch:
     """Client Elasticsearch (remplacé par un faux client dans les tests)."""
     return Elasticsearch(
         os.environ.get("ELASTICSEARCH_URL", "http://elasticsearch:9200"),
-        basic_auth=(os.environ.get("ELASTIC_USER", "elastic"), os.environ["ELASTIC_PASSWORD"]),
+        basic_auth=(
+            os.environ.get("ES_USERNAME") or os.environ.get("ELASTIC_USER") or _GROUPE or "elastic",
+            os.environ.get("ES_PASSWORD") or os.environ["ELASTIC_PASSWORD"],
+        ),
         request_timeout=5,
         max_retries=0,  # sans cela, 3 nouvelles tentatives : /health met ~32 s à répondre 503
     )

@@ -1,5 +1,6 @@
 {
   "index_patterns": ["wikipulse-temps-reel-*"],
+  "priority": 200,
   "template": {
     "settings": {
       "number_of_shards": 1,

@@ -1,227 +1,269 @@
 #!/usr/bin/env bash
 # verify.sh — état de la plateforme WikiPulse en moins de 2 minutes (issue #30, étape 9.1)
 #
-# Usage : ./verify.sh            (depuis n'importe quel dossier, sur la machine qui fait tourner Docker)
-# Prérequis : docker (avec compose), python3.
-# Code de retour : 0 si aucun contrôle n'est en échec [ KO ], 1 sinon. Les avertissements [ !! ]
-# (service qui démarre, donnée un peu ancienne) ne changent pas le code de retour.
+# Deux modes, choisis automatiquement :
+#   - sur nos postes (docker disponible, GROUPE vide) : plateforme Docker Compose locale,
+#     voir infra/verifier_compose.sh ;
+#   - sur le serveur partagé DataPulse (#95, #101), dans un terminal JupyterLab, sans docker :
+#     les services sont joints par leur nom (namenode, kafka, elasticsearch, Airflow…).
 #
-# Aucun secret n'est affiché : les mots de passe restent dans les conteneurs (variables d'environnement).
+# Usage, depuis la racine du dépôt cloné : ./verify.sh
+# Variables (exportées dans le terminal, ou dans un fichier .env non suivi par Git) :
+#   GROUPE            g3 par défaut en mode serveur
+#   ES_PASSWORD       mot de passe du compte Elasticsearch du groupe (donné par l'enseignante)
+#   AIRFLOW_USER, AIRFLOW_PASSWORD   compte Airflow du groupe ; AIRFLOW_URL si l'adresse par défaut
+#                     ne répond pas ; ICEBERG_REST_URI, WEBHDFS_URL de même
+#   CA_PLATEFORME     certificat racine de la plateforme, si une adresse est en https
+# Code de retour : 0 si aucun contrôle n'est en échec [ KO ], 1 sinon. Les avertissements [ !! ]
+# ne changent pas le code de retour. Aucun secret n'est affiché.
 
 set -uo pipefail
 cd "$(dirname "$0")" || exit 1
-export COMPOSE_PROFILES=tout
-
-TOPIC="wiki.recentchange"
-SEUIL_FRAICHEUR_MIN=5          # même seuil que le capteur de fraîcheur du streaming (#27)
-DEBUT=$(date +%s)
-NB_KO=0
-NB_AVERT=0
-
-ok()    { printf '  [ OK ] %s\n' "$*"; }
-ko()    { printf '  [ KO ] %s\n' "$*"; NB_KO=$((NB_KO + 1)); }
-avert() { printf '  [ !! ] %s\n' "$*"; NB_AVERT=$((NB_AVERT + 1)); }
-titre() { printf '\n== %s\n' "$*"; }
-actif() { [ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" = "true" ]; }
-dexec() { timeout 30 docker exec "$@"; }
-
-# Âge en minutes d'un horodatage ISO 8601 ou epoch en millisecondes.
-age_min() {
-    python3 -c '
-import sys, datetime as d
-v = sys.argv[1]
-t = d.datetime.fromtimestamp(int(v) / 1000, d.timezone.utc) if v.isdigit() \
-    else d.datetime.fromisoformat(v.replace("Z", "+00:00"))
-print(int((d.datetime.now(d.timezone.utc) - t).total_seconds() // 60))' "$1"
-}
-
-for outil in docker python3; do
-    command -v "$outil" >/dev/null || { echo "verify.sh : $outil est introuvable" >&2; exit 1; }
-done
-
-printf 'WikiPulse — vérification de la plateforme — %s\n' "$(date -u '+%Y-%m-%d %H:%M:%S UTC')"
-printf 'Machine : %s (%s)\n' "$(hostname)" "$(uname -m)"
-
-# ---------------------------------------------------------------------------------------------
-titre "1. Services Docker"
-# Tous les services du profil « tout ». Une tâche unique (hdfs-init, kafka-init…) terminée avec le
-# code 0 est normale ; on la reconnaît à « restart: "no" » (règle §4.8 de infra/README.md). Un service
-# permanent arrêté, même avec le code 0 (collecteur, producteur…), est une panne.
-etats=$(docker compose ps -a --format '{{.Service}}|{{.State}}|{{.Health}}|{{.ExitCode}}' 2>/dev/null)
-nb_actifs=0
-services=$(docker compose config --services 2>/dev/null | sort)
-[ -n "$services" ] || ko "docker compose config a échoué (fichier .env complet ?)"
-taches_uniques=$(docker compose config --format json 2>/dev/null | python3 -c '
-import json, sys
-for nom, service in json.load(sys.stdin)["services"].items():
-    if service.get("restart") == "no":
-        print(nom)' 2>/dev/null)
-for service in $services; do
-    ligne=$(grep "^${service}|" <<<"$etats" | head -1)
-    IFS='|' read -r _ etat sante code <<<"$ligne"
-    case "$etat|$sante" in
-        "|")                    ko "$service : absent (jamais démarré)" ;;
-        running\|healthy|running\|) ok "$service : actif${sante:+ ($sante)}"; nb_actifs=$((nb_actifs + 1)) ;;
-        running\|starting)      avert "$service : démarre encore" ;;
-        running\|*)             ko "$service : actif mais $sante" ;;
-        exited\|*)
-            if [ "$code" = "0" ] && grep -qx "$service" <<<"$taches_uniques"; then
-                ok "$service : tâche terminée (code 0)"
-            else
-                ko "$service : arrêté (code $code)"
-            fi ;;
-        *)                      ko "$service : $etat" ;;
-    esac
-done
-printf '  -> %s service(s) actif(s)\n' "$nb_actifs"
-
-# ---------------------------------------------------------------------------------------------
-titre "2. Kafka : topic $TOPIC"
-if actif wikipulse-kafka; then
-    # Les outils Kafka lancés dans le conteneur prendraient sinon le tas du broker (512 Mo) et
-    # pourraient dépasser le plafond mémoire du conteneur.
-    kexec() { dexec -e KAFKA_HEAP_OPTS="-Xmx64m" wikipulse-kafka "$@"; }
-    offsets=$(kexec /opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server localhost:9092 \
-        --topic "$TOPIC" 2>/dev/null)
-    if [ -z "$offsets" ]; then
-        ko "topic $TOPIC introuvable"
-    else
-        # L'offset de fin ne diminue jamais : quand la rétention purge des messages, c'est l'offset
-        # de début qui avance. Messages présents = fin - début, partition par partition.
-        debuts=$(kexec /opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server localhost:9092 \
-            --topic "$TOPIC" --time earliest 2>/dev/null)
-        total=$(awk -F: 'NR == FNR {debut[$2] = $3; next} {s += $3 - debut[$2]} END {print s + 0}' \
-            <(echo "$debuts") <(echo "$offsets"))
-        ok "$(wc -l <<<"$offsets") partition(s), $total message(s) conservés (rétention 24 h)"
-        dernier_ts=0
-        dernier_cle=""
-        while IFS=: read -r _ partition fin; do
-            debut=$(awk -F: -v p="$partition" '$2 == p {print $3}' <<<"$debuts")
-            [ "${fin:-0}" -gt "${debut:-0}" ] || continue     # partition vide (ou purgée)
-            sortie=$(kexec /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 \
-                --topic "$TOPIC" --partition "$partition" --offset $((fin - 1)) --max-messages 1 \
-                --timeout-ms 10000 --formatter-property print.timestamp=true \
-                --formatter-property print.key=true --formatter-property print.value=false \
-                2>/dev/null | head -1)
-            ts=$(grep -o 'CreateTime:[0-9]*' <<<"$sortie" | cut -d: -f2)
-            if [ -n "$ts" ] && [ "$ts" -gt "$dernier_ts" ]; then
-                dernier_ts=$ts
-                dernier_cle=$(awk -F'\t' '{print $2}' <<<"$sortie")
-            fi
-        done <<<"$offsets"
-        if [ "$dernier_ts" -gt 0 ]; then
-            age=$(age_min "$dernier_ts")
-            msg="dernier message : $(date -u -d "@$((dernier_ts / 1000))" '+%Y-%m-%d %H:%M:%S UTC') (il y a $age min, clé ${dernier_cle:-?})"
-            if [ "$age" -lt "$SEUIL_FRAICHEUR_MIN" ]; then ok "$msg"; else avert "$msg : le producteur tourne-t-il ?"; fi
-        else
-            ko "aucun message lisible dans le topic"
-        fi
-    fi
-else
-    ko "conteneur wikipulse-kafka arrêté"
+if [ -f .env ]; then
+    set -a
+    # shellcheck disable=SC1091
+    . ./.env
+    set +a
 fi
 
+if [ -z "${GROUPE:-}" ] && command -v docker >/dev/null 2>&1; then
+    exec bash infra/verifier_compose.sh "$@"
+fi
+
+export GROUPE="${GROUPE:-g3}"
+command -v python3 >/dev/null || { echo "verify.sh : python3 est introuvable" >&2; exit 1; }
+PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" exec python3 - "$@" <<'PY'
+"""Mode serveur DataPulse : HDFS, Kafka, Iceberg, Airflow, Elasticsearch, joints par leur nom."""
+
+import base64
+import json
+import os
+import socket
+import ssl
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+
+from common.config import ZONES, charger_config, topic_recentchange
+
+SEUIL_FRAICHEUR_MIN = 5  # même seuil que le capteur de fraîcheur du streaming (#27)
+DELAI = 15  # secondes au plus par appel réseau : le total reste sous 2 minutes
+cfg = charger_config()
+G = cfg.groupe
+debut = time.monotonic()
+bilan = {"ko": 0, "avert": 0}
+
+
+def ok(texte):
+    print(f"  [ OK ] {texte}")
+
+
+def ko(texte):
+    print(f"  [ KO ] {texte}")
+    bilan["ko"] += 1
+
+
+def avert(texte):
+    print(f"  [ !! ] {texte}")
+    bilan["avert"] += 1
+
+
+def titre(texte):
+    print(f"\n== {texte}")
+
+
+def age_min(horodatage):
+    """Âge en minutes d'un horodatage ISO 8601 ou d'un epoch en millisecondes."""
+    if isinstance(horodatage, (int, float)):
+        t = datetime.fromtimestamp(horodatage / 1000, timezone.utc)
+    else:
+        t = datetime.fromisoformat(str(horodatage).replace("Z", "+00:00"))
+        t = t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+    return int((datetime.now(timezone.utc) - t).total_seconds() // 60)
+
+
+def http(url, *, methode="GET", corps=None, auth=None, jeton=None):
+    """Requête HTTP ; renvoie le JSON décodé. auth=(utilisateur, mot de passe) ou jeton Bearer."""
+    entetes = {"Accept": "application/json"}
+    donnees = None
+    if corps is not None:
+        donnees = json.dumps(corps).encode()
+        entetes["Content-Type"] = "application/json"
+    if auth:
+        entetes["Authorization"] = "Basic " + base64.b64encode(f"{auth[0]}:{auth[1]}".encode()).decode()
+    if jeton:
+        entetes["Authorization"] = f"Bearer {jeton}"
+    requete = urllib.request.Request(url, data=donnees, headers=entetes, method=methode)
+    # HTTPS de la plateforme : certificat racine téléchargé depuis sa page d'accueil (CA_PLATEFORME).
+    contexte = ssl.create_default_context(cafile=os.environ.get("CA_PLATEFORME") or None)
+    with urllib.request.urlopen(requete, timeout=DELAI, context=contexte) as reponse:
+        texte = reponse.read().decode()
+    return json.loads(texte) if texte else {}
+
+
+def raison(erreur):
+    if isinstance(erreur, urllib.error.HTTPError):
+        return f"HTTP {erreur.code}"
+    return type(erreur).__name__ + (f" ({erreur.reason})" if hasattr(erreur, "reason") else "")
+
+
+print(f"WikiPulse — vérification sur le serveur DataPulse — {datetime.now(timezone.utc):%Y-%m-%d %H:%M:%S} UTC")
+print(f"Groupe : {G} · machine : {socket.gethostname()}")
+
 # ---------------------------------------------------------------------------------------------
-titre "3. Lakehouse Iceberg : lignes par zone"
-# Nombre de lignes lu dans le résumé du dernier instantané de chaque table (catalogue REST) :
-# instantané, sans démarrer Spark.
-if actif wikipulse-iceberg-rest; then
-    rest() { dexec wikipulse-iceberg-rest curl -fsS --max-time 20 "http://localhost:8181/v1/$1"; }
-    for zone in bronze silver gold quarantine; do
-        tables=$(rest "namespaces/$zone/tables" 2>/dev/null | python3 -c '
-import json, sys
-for t in json.load(sys.stdin).get("identifiers", []):
-    print(t["name"])' 2>/dev/null)
-        if [ -z "$tables" ]; then
-            if [ "$zone" = quarantine ]; then ok "$zone : aucune table"; else ko "$zone : aucune table"; fi
+titre(f"1. HDFS : {cfg.datalake_root}")
+webhdfs = os.environ.get("WEBHDFS_URL", "http://namenode:9870").rstrip("/")
+utilisateur_hdfs = os.environ.get("HADOOP_USER_NAME", G)
+for zone in ("bronze", "silver", "gold"):
+    chemin = f"{cfg.datalake_root}/{zone}"
+    url = f"{webhdfs}/webhdfs/v1{chemin}?op=GETCONTENTSUMMARY&user.name={urllib.parse.quote(utilisateur_hdfs)}"
+    try:
+        resume = http(url)["ContentSummary"]
+        taille = resume["length"] / 1024**2
+        texte = f"{chemin} : {resume['fileCount']} fichier(s), {taille:,.1f} Mo".replace(",", " ")
+        (ok if resume["fileCount"] else avert)(texte)
+    except urllib.error.HTTPError as erreur:
+        (avert if erreur.code == 404 else ko)(f"{chemin} : {raison(erreur)}")
+    except Exception as erreur:  # noqa: BLE001 : on signale toute panne sans arrêter la vérification
+        ko(f"{chemin} : NameNode injoignable ({raison(erreur)})")
+        break
+
+# ---------------------------------------------------------------------------------------------
+topic = topic_recentchange()
+titre(f"2. Kafka : topic {topic}")
+try:
+    from confluent_kafka import Consumer, TopicPartition
+except ImportError:
+    Consumer = None
+    avert("confluent-kafka absent de ce Python : contrôle Kafka sauté")
+if Consumer:
+    consommateur = Consumer(
+        {
+            "bootstrap.servers": cfg.kafka_bootstrap,
+            "group.id": f"{G}-verify",
+            "enable.auto.commit": False,
+            "socket.timeout.ms": DELAI * 1000,
+        }
+    )
+    try:
+        meta = consommateur.list_topics(topic, timeout=DELAI)
+        partitions = sorted(meta.topics[topic].partitions) if topic in meta.topics else []
+        if not partitions or meta.topics[topic].error:
+            ko(f"topic {topic} introuvable")
+        else:
+            total, dernier = 0, None
+            for p in partitions:
+                bas, haut = consommateur.get_watermark_offsets(TopicPartition(topic, p), timeout=DELAI)
+                total += max(haut - bas, 0)  # messages encore présents (après rétention)
+                if haut > bas:
+                    consommateur.assign([TopicPartition(topic, p, haut - 1)])
+                    message = consommateur.poll(DELAI)
+                    if message is not None and not message.error():
+                        horodatage = message.timestamp()[1]
+                        if dernier is None or horodatage > dernier[0]:
+                            dernier = (horodatage, p, (message.key() or b"").decode(errors="replace"))
+            ok(f"{len(partitions)} partition(s), {total} message(s) présents")
+            if dernier is None:
+                ko("aucun message lisible : le producteur tourne-t-il ?")
+            else:
+                age = age_min(dernier[0])
+                texte = f"dernier message il y a {age} min (partition {dernier[1]}, clé {dernier[2]})"
+                (ok if age <= SEUIL_FRAICHEUR_MIN else ko)(texte)
+    except Exception as erreur:  # noqa: BLE001
+        ko(f"Kafka injoignable sur {cfg.kafka_bootstrap} ({erreur})")
+    finally:
+        consommateur.close()
+
+# ---------------------------------------------------------------------------------------------
+titre(f"3. Iceberg : tables {cfg.espace('bronze').rsplit('.', 1)[0]}.{cfg.iceberg_prefixe}*")
+rest = cfg.iceberg_rest_uri.rstrip("/")
+try:
+    prefixe = http(f"{rest}/v1/config").get("overrides", {}).get("prefix")
+    base = f"{rest}/v1/{prefixe}" if prefixe else f"{rest}/v1"
+    for zone in ZONES:
+        espace = f"{cfg.iceberg_prefixe}{zone}"
+        try:
+            tables = [t["name"] for t in http(f"{base}/namespaces/{espace}/tables").get("identifiers", [])]
+        except urllib.error.HTTPError as erreur:
+            avert(f"{espace} : {raison(erreur)} (espace absent ?)")
             continue
-        fi
-        total_zone=0
-        for table in $tables; do
-            n=$(rest "namespaces/$zone/tables/$table?snapshots=refs" 2>/dev/null | python3 -c '
-import json, sys
-m = json.load(sys.stdin)["metadata"]
-courant = m.get("current-snapshot-id")
-snap = next((s for s in m.get("snapshots", []) if s["snapshot-id"] == courant), None)
-print(snap["summary"].get("total-records", "?") if snap else 0)' 2>/dev/null || echo "?")
-            printf '         %-34s %15s\n' "$zone.$table" "$n"
-            [[ "$n" =~ ^[0-9]+$ ]] && total_zone=$((total_zone + n))
-        done
-        if [ "$total_zone" -gt 0 ] || [ "$zone" = quarantine ]; then
-            ok "$zone : $total_zone ligne(s)"
-        else
-            ko "$zone : tables vides"
-        fi
-    done
-else
-    ko "conteneur wikipulse-iceberg-rest arrêté"
-fi
+        if not tables:
+            avert(f"{espace} : aucune table")
+        for table in sorted(tables):
+            meta = http(f"{base}/namespaces/{espace}/tables/{table}?snapshots=refs")["metadata"]
+            courant = meta.get("current-snapshot-id")
+            instantane = next((s for s in meta.get("snapshots", []) if s["snapshot-id"] == courant), None)
+            lignes = int(instantane["summary"].get("total-records", 0)) if instantane else 0
+            (ok if lignes else avert)(f"{espace}.{table} : {lignes:,} ligne(s)".replace(",", " "))
+except Exception as erreur:  # noqa: BLE001
+    avert(f"catalogue REST injoignable sur {rest} ({raison(erreur)}) : compter avec le notebook SQL")
 
 # ---------------------------------------------------------------------------------------------
-titre "4. Airflow : dernier run de chaque DAG"
-if actif wikipulse-airflow-postgres; then
-    runs=$(dexec wikipulse-airflow-postgres psql -U airflow -d airflow -AtF'|' -c "
-        SELECT DISTINCT ON (r.dag_id) r.dag_id, r.state, r.run_id,
-               to_char(r.start_date AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI'),
-               COALESCE(to_char(r.end_date AT TIME ZONE 'UTC', 'HH24:MI'), '…'),
-               CASE WHEN d.is_paused THEN 'en pause' ELSE 'actif' END
-        FROM dag_run r JOIN dag d USING (dag_id)
-        ORDER BY r.dag_id, r.start_date DESC NULLS LAST" 2>/dev/null)
-    if [ -z "$runs" ]; then
-        avert "aucun run enregistré"
-    else
-        while IFS='|' read -r dag etat run debut fin pause; do
-            msg="$dag ($pause) : $etat — $run, $debut → $fin UTC"
-            case "$etat" in
-                success|running|queued) ok "$msg" ;;
-                *)                      ko "$msg" ;;
-            esac
-        done <<<"$runs"
-    fi
-else
-    ko "conteneur wikipulse-airflow-postgres arrêté"
-fi
+titre(f"4. Airflow : DAG {G}_*")
+airflow = os.environ.get("AIRFLOW_URL", "http://airflow-apiserver:8080").rstrip("/")
+compte = (os.environ.get("AIRFLOW_USER", G), os.environ.get("AIRFLOW_PASSWORD", ""))
+if not compte[1]:
+    avert("AIRFLOW_PASSWORD non défini : contrôle Airflow sauté")
+else:
+    try:
+        jeton = http(f"{airflow}/auth/token", methode="POST", corps={"username": compte[0], "password": compte[1]})
+        jeton = jeton["access_token"]
+        dags = http(f"{airflow}/api/v2/dags?dag_id_pattern={G}_&limit=100", jeton=jeton).get("dags", [])
+        dags = [d for d in dags if d["dag_id"].startswith(f"{G}_")]
+        if not dags:
+            ko(f"aucun DAG {G}_* chargé (erreurs d'import ?)")
+        for dag in sorted(dags, key=lambda d: d["dag_id"]):
+            runs = http(
+                f"{airflow}/api/v2/dags/{dag['dag_id']}/dagRuns?order_by=-start_date&limit=1", jeton=jeton
+            ).get("dag_runs", [])
+            pause = " (en pause)" if dag.get("is_paused") else ""
+            if not runs:
+                avert(f"{dag['dag_id']}{pause} : aucun run")
+                continue
+            run = runs[0]
+            texte = f"{dag['dag_id']}{pause} : dernier run {run['state']} ({run.get('logical_date') or run.get('run_after')})"
+            {"success": ok, "running": ok, "queued": avert}.get(run["state"], ko)(texte)
+    except Exception as erreur:  # noqa: BLE001
+        ko(f"Airflow injoignable ou refus sur {airflow} ({raison(erreur)})")
 
 # ---------------------------------------------------------------------------------------------
-titre "5. Restitution Elasticsearch : index et fraîcheur"
-if actif wikipulse-elasticsearch; then
-    # Le mot de passe reste dans le conteneur : '$ELASTIC_PASSWORD' est développé par son shell.
-    # shellcheck disable=SC2016  # développé volontairement dans le conteneur
-    es() { dexec wikipulse-elasticsearch sh -c \
-        'curl -fsS --max-time 20 -u "elastic:$ELASTIC_PASSWORD" -H "Content-Type: application/json" "http://localhost:9200/$0" ${1:+-d "$1"}' "$@"; }
-    index=$(es '_cat/indices/wikipulse-*?h=index,docs.count&s=index' 2>/dev/null)
-    if [ -z "$index" ]; then
-        ko "aucun index wikipulse-*"
-    else
-        ok "$(wc -l <<<"$index") index wikipulse-*"
-        awk '{printf "         %-34s %15s docs\n", $1, $2}' <<<"$index"
-    fi
-    for famille in temps-reel croise; do
-        dernier=$(es "wikipulse-$famille-*/_search" \
-            '{"size":0,"aggs":{"m":{"max":{"field":"fenetre_fin"}}}}' 2>/dev/null | python3 -c '
-import json, sys
-print(json.load(sys.stdin)["aggregations"]["m"].get("value_as_string") or "")' 2>/dev/null)
-        if [ -z "$dernier" ]; then
-            ko "$famille : aucun document"
-            continue
-        fi
-        age=$(age_min "$dernier")
-        msg="$famille : dernière fenêtre terminée à $dernier (il y a $age min)"
-        if [ "$age" -lt "$SEUIL_FRAICHEUR_MIN" ]; then ok "$msg"
-        elif [ "$famille" = croise ]; then avert "$msg"     # calcul moins fréquent que le temps réel
-        else ko "$msg : au-delà de $SEUIL_FRAICHEUR_MIN min"; fi
-    done
-else
-    ko "conteneur wikipulse-elasticsearch arrêté"
-fi
+titre(f"5. Elasticsearch : index {cfg.prefixe_index}*")
+es = cfg.elasticsearch_url.rstrip("/")
+try:
+    identifiants = cfg.identifiants_es()
+except RuntimeError as erreur:
+    identifiants = None
+    avert(f"{erreur} : contrôle Elasticsearch sauté")
+if identifiants:
+    try:
+        index = http(f"{es}/_cat/indices/{cfg.prefixe_index}*?format=json&h=index,docs.count&s=index", auth=identifiants)
+        if not index:
+            ko(f"aucun index {cfg.prefixe_index}*")
+        else:
+            documents = sum(int(i["docs.count"] or 0) for i in index)
+            ok(f"{len(index)} index {cfg.prefixe_index}*, {documents:,} document(s)".replace(",", " "))
+        for famille, grave in (("temps-reel", True), ("croise", False)):
+            reponse = http(
+                f"{es}/{cfg.alias_es(famille)}/_search?ignore_unavailable=true",
+                methode="POST",
+                corps={"size": 0, "aggs": {"fin": {"max": {"field": "fenetre_fin"}}}},
+                auth=identifiants,
+            )
+            valeur = reponse.get("aggregations", {}).get("fin", {}).get("value_as_string")
+            if not valeur:
+                (ko if grave else avert)(f"{cfg.alias_es(famille)} : aucun document")
+                continue
+            age = age_min(valeur)
+            texte = f"{cfg.alias_es(famille)} : dernière fenêtre terminée il y a {age} min"
+            (ok if age <= SEUIL_FRAICHEUR_MIN else (ko if grave else avert))(texte)
+    except Exception as erreur:  # noqa: BLE001
+        ko(f"Elasticsearch injoignable ou refus sur {es} ({raison(erreur)})")
 
 # ---------------------------------------------------------------------------------------------
-titre "Bilan"
-duree=$(( $(date +%s) - DEBUT ))
-printf '  %s contrôle(s) en échec, %s avertissement(s), durée %s s\n' "$NB_KO" "$NB_AVERT" "$duree"
-if [ "$NB_KO" -eq 0 ]; then
-    echo "  PLATEFORME OPÉRATIONNELLE"
-    exit 0
-fi
-echo "  PLATEFORME DÉGRADÉE : voir les lignes [ KO ] ci-dessus"
-exit 1
+duree = time.monotonic() - debut
+print(f"\n== Résumé : {bilan['ko']} échec(s), {bilan['avert']} avertissement(s), {duree:.0f} s")
+sys.exit(1 if bilan["ko"] else 0)
+PY

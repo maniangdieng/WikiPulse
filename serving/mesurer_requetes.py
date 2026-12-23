@@ -1,6 +1,6 @@
 """Mesure du temps de réponse des requêtes du tableau de bord (#24, critère < 1 s).
 
-    python serving/mesurer_requetes.py            # ELASTIC_PASSWORD et ELASTICSEARCH_URL_LOCAL dans .env
+    python -m serving.mesurer_requetes            # ELASTIC_PASSWORD et ELASTICSEARCH_URL_LOCAL dans .env
 
 Chaque requête est celle qu'une visualisation Kibana envoie (dashboard/generer_export.py), écrite en
 DSL Elasticsearch : même alias, mêmes filtres, mêmes agrégations. Elle est mesurée après une exécution
@@ -15,11 +15,15 @@ import os
 import sys
 import time
 
+from common.config import charger_config
+
 SEUIL_MS = 1000
 
-TEMPS_REEL = "wikipulse-temps-reel"
-CROISE = "wikipulse-croise"
-BATCH = "wikipulse-batch"
+# Alias wikipulse-… en local, g3-… sur le serveur DataPulse (#95)
+_CFG = charger_config()
+TEMPS_REEL = _CFG.alias_es("temps-reel")
+CROISE = _CFG.alias_es("croise")
+BATCH = _CFG.alias_es("batch")
 
 
 def _indicateur(nom, *autres):
@@ -217,8 +221,8 @@ def main() -> int:
     from elasticsearch import Elasticsearch  # import tardif : les tests n'ont pas besoin du client
 
     client = Elasticsearch(
-        os.environ.get("ELASTICSEARCH_URL_LOCAL", "http://localhost:9200"),
-        basic_auth=("elastic", os.environ["ELASTIC_PASSWORD"]),
+        os.environ.get("ELASTICSEARCH_URL_LOCAL") or _CFG.elasticsearch_url,
+        basic_auth=_CFG.identifiants_es(),
     )
     lentes = 0
     print(f"{'requête':<60} {'took':>7} {'client':>8}  résultat")
