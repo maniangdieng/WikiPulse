@@ -11,7 +11,6 @@ par Elasticsearch (`took`) et le temps vu du client, et sort avec le code 1 si l
 
 from __future__ import annotations
 
-import os
 import sys
 import time
 
@@ -221,7 +220,7 @@ def main() -> int:
     from elasticsearch import Elasticsearch  # import tardif : les tests n'ont pas besoin du client
 
     client = Elasticsearch(
-        os.environ.get("ELASTICSEARCH_URL_LOCAL") or _CFG.elasticsearch_url,
+        _CFG.url_es_scripts(),
         basic_auth=_CFG.identifiants_es(),
     )
     lentes = 0

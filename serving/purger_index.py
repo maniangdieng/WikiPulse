@@ -16,7 +16,6 @@ fixe du 1er au 14 novembre et doivent rester interrogeables pendant toute la fen
 from __future__ import annotations
 
 import argparse
-import os
 import re
 from datetime import date, datetime, timedelta, timezone
 
@@ -62,7 +61,7 @@ def main() -> None:
 
     cfg = charger_config()
     client = Elasticsearch(
-        os.environ.get("ELASTICSEARCH_URL_LOCAL") or cfg.elasticsearch_url,
+        cfg.url_es_scripts(),
         basic_auth=cfg.identifiants_es(),
     )
     # Uniquement nos index : sur le serveur partagé, le compte g3 ne voit et ne supprime que g3-*.

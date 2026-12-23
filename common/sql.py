@@ -14,7 +14,11 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from common.config import Config, charger_config
+# Lancé par chemin (spark-submit common/sql.py …), Python ne voit que le dossier common/ : on ajoute
+# la racine du dépôt pour trouver le paquet common, quel que soit le PYTHONPATH de la machine.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from common.config import Config, charger_config  # noqa: E402
 
 
 def instructions(texte: str) -> list[str]:

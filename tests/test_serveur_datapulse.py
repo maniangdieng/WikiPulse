@@ -18,6 +18,7 @@ VARIABLES = (
     "GROUPE", "DATALAKE_ROOT", "DATALAKE_DIR", "CHECKPOINTS_ROOT", "CHECKPOINT_DIR", "HDFS_URL",
     "HDFS_NAMENODE", "KAFKA_TOPIC", "ICEBERG_CATALOG", "ICEBERG_NAMESPACE_PREFIX", "ES_INDEX_PREFIX",
     "ES_USERNAME", "ES_PASSWORD", "ELASTIC_USER", "ELASTIC_PASSWORD", "HASH_SALT", "PSEUDO_SALT",
+    "HADOOP_USER_NAME", "ELASTICSEARCH_URL", "ELASTICSEARCH_URL_LOCAL",
 )  # fmt: skip
 
 
@@ -136,3 +137,22 @@ def test_api_lit_les_index_du_groupe(serveur):
     finally:
         serveur.delenv("GROUPE")
         assert importlib.reload(api.main).ALIAS == "wikipulse-temps-reel"
+
+
+def test_utilisateur_hdfs_du_groupe(env_vide):
+    """Revue #102 : sur le serveur, les zones /datalake/g3 appartiennent au groupe."""
+    assert charger_config().hadoop_user_name == "wikipulse"
+    env_vide.setenv("GROUPE", "g3")
+    assert charger_config().hadoop_user_name == "g3"
+    env_vide.setenv("HADOOP_USER_NAME", "fourni-par-le-serveur")
+    assert charger_config().hadoop_user_name == "fourni-par-le-serveur"
+
+
+def test_adresse_es_des_scripts(env_vide):
+    """Revue #102 : depuis l'hôte, localhost reste le repli ; sur le serveur, le nom du service."""
+    assert charger_config().url_es_scripts() == "http://localhost:9200"
+    env_vide.setenv("ELASTICSEARCH_URL_LOCAL", "http://localhost:19200")
+    assert charger_config().url_es_scripts() == "http://localhost:19200"
+    env_vide.delenv("ELASTICSEARCH_URL_LOCAL")
+    env_vide.setenv("GROUPE", "g3")
+    assert charger_config().url_es_scripts() == "http://elasticsearch:9200"

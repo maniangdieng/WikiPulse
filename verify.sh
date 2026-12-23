@@ -14,16 +14,29 @@
 #   AIRFLOW_USER, AIRFLOW_PASSWORD   compte Airflow du groupe ; AIRFLOW_URL si l'adresse par défaut
 #                     ne répond pas ; ICEBERG_REST_URI, WEBHDFS_URL de même
 #   CA_PLATEFORME     certificat racine de la plateforme, si une adresse est en https
-# Code de retour : 0 si aucun contrôle n'est en échec [ KO ], 1 sinon. Les avertissements [ !! ]
-# ne changent pas le code de retour. Aucun secret n'est affiché.
+# Code de retour : 0 si aucun contrôle n'est en échec [ KO ], 1 sinon. En mode serveur, un contrôle
+# impossible (service injoignable, mot de passe absent, zone ou table vide, DAG jamais lancé) compte
+# en échec : un code 0 signifie que l'essentiel a vraiment été vérifié. Les avertissements [ !! ]
+# (quarantaine vide, indicateurs croisés en retard, run en file d'attente) ne changent pas le code.
+# Aucun secret n'est affiché.
 
 set -uo pipefail
 cd "$(dirname "$0")" || exit 1
+# .env est lu ligne à ligne, sans être exécuté par bash : une valeur qui contient « $ » reste telle
+# quelle, et une variable déjà exportée dans le terminal garde la priorité.
 if [ -f .env ]; then
-    set -a
-    # shellcheck disable=SC1091
-    . ./.env
-    set +a
+    while IFS= read -r ligne || [ -n "$ligne" ]; do
+        ligne="${ligne%$'\r'}"
+        case "$ligne" in '' | '#'*) continue ;; esac
+        cle="${ligne%%=*}"
+        valeur="${ligne#*=}"
+        [[ "$cle" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+        [ -n "${!cle+x}" ] && continue
+        if [[ "$valeur" =~ ^\'(.*)\'$ || "$valeur" =~ ^\"(.*)\"$ ]]; then
+            valeur="${BASH_REMATCH[1]}"
+        fi
+        export "$cle=$valeur"
+    done < .env
 fi
 
 if [ -z "${GROUPE:-}" ] && command -v docker >/dev/null 2>&1; then
@@ -124,9 +137,9 @@ for zone in ("bronze", "silver", "gold"):
         resume = http(url)["ContentSummary"]
         taille = resume["length"] / 1024**2
         texte = f"{chemin} : {resume['fileCount']} fichier(s), {taille:,.1f} Mo".replace(",", " ")
-        (ok if resume["fileCount"] else avert)(texte)
+        (ok if resume["fileCount"] else ko)(texte + ("" if resume["fileCount"] else " (zone vide)"))
     except urllib.error.HTTPError as erreur:
-        (avert if erreur.code == 404 else ko)(f"{chemin} : {raison(erreur)}")
+        ko(f"{chemin} : {raison(erreur)}" + (" (zone absente)" if erreur.code == 404 else ""))
     except Exception as erreur:  # noqa: BLE001 : on signale toute panne sans arrêter la vérification
         ko(f"{chemin} : NameNode injoignable ({raison(erreur)})")
         break
@@ -138,7 +151,7 @@ try:
     from confluent_kafka import Consumer, TopicPartition
 except ImportError:
     Consumer = None
-    avert("confluent-kafka absent de ce Python : contrôle Kafka sauté")
+    ko("confluent-kafka absent de ce Python : Kafka non vérifié (utiliser le noyau Python de la plateforme)")
 if Consumer:
     consommateur = Consumer(
         {
@@ -149,7 +162,9 @@ if Consumer:
         }
     )
     try:
-        meta = consommateur.list_topics(topic, timeout=DELAI)
+        # Sans nom de topic : liste les topics existants sans risquer de créer celui qu'on contrôle
+        # (création automatique de Kafka).
+        meta = consommateur.list_topics(timeout=DELAI)
         partitions = sorted(meta.topics[topic].partitions) if topic in meta.topics else []
         if not partitions or meta.topics[topic].error:
             ko(f"topic {topic} introuvable")
@@ -188,25 +203,27 @@ try:
         try:
             tables = [t["name"] for t in http(f"{base}/namespaces/{espace}/tables").get("identifiers", [])]
         except urllib.error.HTTPError as erreur:
-            avert(f"{espace} : {raison(erreur)} (espace absent ?)")
+            (avert if zone == "quarantine" else ko)(f"{espace} : {raison(erreur)} (espace absent ?)")
             continue
         if not tables:
-            avert(f"{espace} : aucune table")
+            (avert if zone == "quarantine" else ko)(f"{espace} : aucune table")
         for table in sorted(tables):
             meta = http(f"{base}/namespaces/{espace}/tables/{table}?snapshots=refs")["metadata"]
             courant = meta.get("current-snapshot-id")
             instantane = next((s for s in meta.get("snapshots", []) if s["snapshot-id"] == courant), None)
             lignes = int(instantane["summary"].get("total-records", 0)) if instantane else 0
-            (ok if lignes else avert)(f"{espace}.{table} : {lignes:,} ligne(s)".replace(",", " "))
+            # Une quarantaine vide est une bonne nouvelle ; une table vide ailleurs, un pipeline arrêté.
+            texte = f"{espace}.{table} : {lignes:,} ligne(s)".replace(",", " ")
+            (ok if lignes else (avert if zone == "quarantine" else ko))(texte)
 except Exception as erreur:  # noqa: BLE001
-    avert(f"catalogue REST injoignable sur {rest} ({raison(erreur)}) : compter avec le notebook SQL")
+    ko(f"catalogue REST injoignable sur {rest} ({raison(erreur)}) : régler ICEBERG_REST_URI")
 
 # ---------------------------------------------------------------------------------------------
 titre(f"4. Airflow : DAG {G}_*")
 airflow = os.environ.get("AIRFLOW_URL", "http://airflow-apiserver:8080").rstrip("/")
 compte = (os.environ.get("AIRFLOW_USER", G), os.environ.get("AIRFLOW_PASSWORD", ""))
 if not compte[1]:
-    avert("AIRFLOW_PASSWORD non défini : contrôle Airflow sauté")
+    ko("AIRFLOW_PASSWORD non défini : Airflow non vérifié")
 else:
     try:
         jeton = http(f"{airflow}/auth/token", methode="POST", corps={"username": compte[0], "password": compte[1]})
@@ -221,7 +238,7 @@ else:
             ).get("dag_runs", [])
             pause = " (en pause)" if dag.get("is_paused") else ""
             if not runs:
-                avert(f"{dag['dag_id']}{pause} : aucun run")
+                ko(f"{dag['dag_id']}{pause} : aucun run")
                 continue
             run = runs[0]
             quand = run.get("logical_date") or run.get("run_after")
@@ -237,7 +254,7 @@ try:
     identifiants = cfg.identifiants_es()
 except RuntimeError as erreur:
     identifiants = None
-    avert(f"{erreur} : contrôle Elasticsearch sauté")
+    ko(f"{erreur} : Elasticsearch non vérifié")
 if identifiants:
     try:
         url = f"{es}/_cat/indices/{cfg.prefixe_index}*?format=json&h=index,docs.count&s=index"

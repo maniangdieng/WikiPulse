@@ -61,5 +61,5 @@ disponibilité et partitionnement), acceptable pour des indicateurs recalculés 
 
 - *Recharger une date ne crée pas de doublon* : lancer `load_gold.py --date D` deux fois, puis
   `GET wikipulse-batch/_count` ne change pas.
-- *Requêtes en moins d'1 s* : `python serving/mesurer_requetes.py` sur la plateforme chargée ; joindre la sortie
+- *Requêtes en moins d'1 s* : `python -m serving.mesurer_requetes` sur la plateforme chargée ; joindre la sortie
   horodatée à l'issue.

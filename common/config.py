@@ -140,8 +140,10 @@ class Config:
     webhdfs_url: str = field(
         default_factory=lambda: _env("WEBHDFS_URL", "http://namenode:9870")
     )
+    # Propriétaire des zones HDFS : wikipulse en local, le groupe (g3) sur le serveur DataPulse,
+    # sauf si le serveur fournit lui-même HADOOP_USER_NAME.
     hadoop_user_name: str = field(
-        default_factory=lambda: _env("HADOOP_USER_NAME", "wikipulse")
+        default_factory=lambda: _env("HADOOP_USER_NAME", groupe() or "wikipulse")
     )
 
     # --- Chemins HDFS --------------------------------------------------------------------------
@@ -180,6 +182,17 @@ class Config:
         )
 
     # --- Elasticsearch -------------------------------------------------------------------------
+    def url_es_scripts(self) -> str:
+        """Adresse d'Elasticsearch pour les scripts lancés à la main (purge, mesures).
+
+        ELASTICSEARCH_URL_LOCAL (depuis l'hôte) ou ELASTICSEARCH_URL si définies ; sinon localhost:9200
+        sur nos postes, le nom interne du service sur le serveur DataPulse.
+        """
+        return _premiere_env(
+            ("ELASTICSEARCH_URL_LOCAL", "ELASTICSEARCH_URL"),
+            self.elasticsearch_url if self.groupe else "http://localhost:9200",
+        )
+
     def alias_es(self, famille: str) -> str:
         """Alias de lecture d'une famille, ex. wikipulse-temps-reel (local) ou g3-temps-reel (serveur)."""
         return f"{self.prefixe_index}{famille}"
