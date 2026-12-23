@@ -374,13 +374,8 @@ def demarrer(indicateur, nom, cles_id, cfg, sorties, croisements=(), publier_bas
     )
 
 
-def main():
-    cfg = charger_config()
-    sorties = lire_sorties()
-    spark = creer_spark(NOM_JOB, cfg=cfg, conf=RESSOURCES)
-    spark.conf.set("spark.sql.shuffle.partitions", str(SHUFFLE_PARTITIONS))
-    spark.sparkContext.setLogLevel("WARN")
-
+def demarrer_indicateurs(spark, cfg: Config, sorties):
+    """Démarre les requêtes des indicateurs 1 à 6 dans la session donnée, sans attendre leur fin."""
     evenements = lire_evenements(spark, cfg)
     cles = ("indicateur", "fenetre_debut", "wiki")  # ce qui identifie une ligne
     cles_page = (*cles, "titre")
@@ -399,6 +394,14 @@ def main():
     for nom, indicateur, cles_id, croisements, publier_base in requetes:
         demarrer(indicateur, nom, cles_id, cfg, sorties, croisements, publier_base)
 
+
+def main():
+    cfg = charger_config()
+    sorties = lire_sorties()
+    spark = creer_spark(NOM_JOB, cfg=cfg, conf=RESSOURCES)
+    spark.conf.set("spark.sql.shuffle.partitions", str(SHUFFLE_PARTITIONS))
+    spark.sparkContext.setLogLevel("WARN")
+    demarrer_indicateurs(spark, cfg, sorties)
     spark.streams.awaitAnyTermination()
 
 

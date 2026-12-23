@@ -116,24 +116,25 @@ def ecrire_lot(table: str, log):
     return ecrire
 
 
-def main() -> None:
-    cfg = charger_config()
-    log = get_logger(NOM_JOB)
-    spark = creer_spark(NOM_JOB, cfg=cfg, conf=RESSOURCES)
-    spark.conf.set("spark.sql.shuffle.partitions", str(SHUFFLE_PARTITIONS))
-    spark.sparkContext.setLogLevel("WARN")
+def demarrer_archive(spark, cfg, max_offsets: int | None = None):
+    """Démarre l'archivage silver dans la session donnée et renvoie la requête.
 
-    brut = (
+    max_offsets : nombre maximal de messages Kafka par lot (utile avec peu de mémoire).
+    """
+    log = get_logger(NOM_JOB)
+    lecture = (
         spark.readStream.format("kafka")
         .option("kafka.bootstrap.servers", cfg.kafka_bootstrap)
         .option("subscribe", TOPIC_RECENTCHANGE)
         # Premier lancement : tout ce que Kafka a gardé. Ensuite le checkpoint décide.
         .option("startingOffsets", "earliest")
         .option("failOnDataLoss", "false")
-        .load()
     )
+    if max_offsets:
+        lecture = lecture.option("maxOffsetsPerTrigger", max_offsets)
+    brut = lecture.load()
     checkpoint = cfg.uri_hdfs(cfg.chemin_checkpoint(NOM_JOB))
-    requete = (
+    return (
         nettoyer_evenements(brut)
         .writeStream.queryName(NOM_JOB)
         .foreachBatch(ecrire_lot(cfg.table("silver", "recentchange"), log))
@@ -141,7 +142,14 @@ def main() -> None:
         .trigger(processingTime=INTERVALLE)
         .start()
     )
-    requete.awaitTermination()
+
+
+def main() -> None:
+    cfg = charger_config()
+    spark = creer_spark(NOM_JOB, cfg=cfg, conf=RESSOURCES)
+    spark.conf.set("spark.sql.shuffle.partitions", str(SHUFFLE_PARTITIONS))
+    spark.sparkContext.setLogLevel("WARN")
+    demarrer_archive(spark, cfg).awaitTermination()
 
 
 if __name__ == "__main__":
