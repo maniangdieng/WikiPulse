@@ -1,6 +1,7 @@
 # Collecteur EventStreams recentchange, service permanent
 # Une seule lecture du flux SSE Wikimedia : le collecteur archive en JSONL
 # ET publie dans Kafka (PUBLIER_KAFKA=1). Issues #42 et #13.
+# Sur DataPulse (GROUPE défini), seul ingestion.producer est autorisé : pas d'archive brute.
 # Responsable : @ashura-mane
 # Profil(s) : flux (ajouter aussi le profil « tout » à chaque service)
 

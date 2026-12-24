@@ -137,7 +137,7 @@ class PublicationKafka:
         self.producteur = producteur
         self.reprise = 0.0
 
-    def mettre_en_pause(self, exc: Exception) -> None:
+    def mettre_en_pause(self, exc: Any) -> None:
         """Suspend temporairement les publications après une erreur."""
         self.reprise = time.monotonic() + PAUSE_KAFKA_S
 
@@ -149,8 +149,14 @@ class PublicationKafka:
 
     def publier(self, donnees: str) -> bool:
         """Filtre, pseudonymise et publie un événement dans Kafka."""
-        from kafka.errors import KafkaError
+        from confluent_kafka import KafkaException
 
+        # Les confirmations Confluent doivent être traitées même en pause.
+        try:
+            self.producteur.poll(0)
+        except KafkaException as exc:
+            self.mettre_en_pause(exc)
+            return False
         if time.monotonic() < self.reprise:
             return False
 
@@ -168,53 +174,44 @@ class PublicationKafka:
         evenement = self.pub.nettoyer(evenement)
 
         try:
-            self.producteur.send(
-                self.pub.TOPIC_RECENTCHANGE,
-                key=self.pub.cle_partition(evenement),
-                value=evenement,
-            ).add_errback(self.mettre_en_pause)
-
-        except KafkaError as exc:
+            self.pub.publier_evenement(
+                self.producteur, evenement, self.confirmer,
+            )
+        except (KafkaException, BufferError) as exc:
             self.mettre_en_pause(exc)
             return False
 
-        try:
-            self.pub.LAST_SEND_FILE.parent.mkdir(
-                parents=True,
-                exist_ok=True,
-            )
-            self.pub.LAST_SEND_FILE.touch()
-
-        except OSError as exc:
-            logger.warning(
-                "Impossible de mettre à jour le healthcheck Kafka : %s",
-                exc,
-            )
-
         return True
+
+    def confirmer(self, erreur, _message) -> None:
+        """Le healthcheck indique une livraison confirmée, pas une mise en file."""
+        if erreur is not None:
+            self.mettre_en_pause(erreur)
+        else:
+            self.pub.marquer_envoi()
 
     def vider(self) -> None:
         """Vide les tampons Kafka sans interrompre l'archive."""
-        from kafka.errors import KafkaError
+        from confluent_kafka import KafkaException
 
         if time.monotonic() < self.reprise:
             return
 
         try:
-            self.producteur.flush(timeout=5)
-        except KafkaError as exc:
+            if self.producteur.flush(5):
+                self.mettre_en_pause("messages Kafka en attente")
+        except KafkaException as exc:
             self.mettre_en_pause(exc)
 
     def fermer(self) -> None:
-        """Ferme proprement Kafka sans propager ses erreurs."""
-        from kafka.errors import KafkaError
-
-        self.vider()
+        """Vide le producteur Confluent à l'arrêt, même en pause."""
+        from confluent_kafka import KafkaException
 
         try:
-            self.producteur.close(timeout=5)
-        except KafkaError as exc:
-            logger.warning("Fermeture Kafka impossible : %s", exc)
+            if self.producteur.flush(5):
+                logger.warning("Messages Kafka non confirmés à l'arrêt")
+        except KafkaException:
+            logger.warning("Flush Kafka impossible à l'arrêt")
 
 
 def preparer_kafka() -> PublicationKafka | None:
@@ -222,7 +219,7 @@ def preparer_kafka() -> PublicationKafka | None:
     if os.environ.get("PUBLIER_KAFKA", "0") != "1":
         return None
 
-    from kafka.errors import KafkaError
+    from confluent_kafka import KafkaException
 
     from common.config import charger_config, sel_pseudonymisation
     from ingestion import producer as pub
@@ -236,7 +233,7 @@ def preparer_kafka() -> PublicationKafka | None:
             config.kafka_bootstrap
         )
 
-    except (KafkaError, RuntimeError) as exc:
+    except (KafkaException, RuntimeError) as exc:
         logger.warning(
             "Kafka indisponible (%s) : archivage seul",
             exc,
@@ -274,6 +271,8 @@ def sauvegarder_position(
 
 def collecter(stop: dict[str, bool]) -> None:
     """Lecture SSE, archivage horaire et publication Kafka facultative."""
+    if os.environ.get("GROUPE", "").strip():
+        raise RuntimeError("Archive brute interdite sur DataPulse : utiliser ingestion.producer")
     ARCHIVE_ROOT.mkdir(parents=True, exist_ok=True)
     nettoyer_au_demarrage()
 
