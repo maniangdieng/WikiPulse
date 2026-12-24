@@ -6,11 +6,14 @@ set -euo pipefail
 
 racine="$(cd "$(dirname "$0")/.." && pwd)"
 fichier_env="${ENV_FILE:-$racine/.env}"   # ENV_FILE : pour les tests
+# .env peut contenir « GROUPE= » (modèle .env.example) : la valeur de la ligne de commande doit gagner.
+groupe_cli="${GROUPE:-}"
 if [ -f "$fichier_env" ]; then
   set -a
   . "$fichier_env"
   set +a
 fi
+GROUPE="${groupe_cli:-${GROUPE:-}}"
 
 # Serveur partagé DataPulse (#99) : pas de droits d'administration, donc ni rôle ni compte à créer ;
 # on importe seulement dans l'espace du groupe avec un compte g3eM.
