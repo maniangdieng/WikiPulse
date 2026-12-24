@@ -31,7 +31,8 @@ MAX_OFFSETS_ARCHIVE = 20_000
 def main() -> None:
     cfg = charger_config()
     sorties = streaming_job.lire_sorties(os.environ.get("STREAMING_SORTIE") or "elasticsearch,iceberg")
-    spark = creer_spark(NOM_JOB, cfg=cfg)
+    # En local, limiter les cœurs et la mémoire ; sur le serveur, spark-submit les fixe déjà.
+    spark = creer_spark(NOM_JOB, cfg=cfg, conf=None if cfg.groupe else streaming_job.RESSOURCES)
     spark.conf.set("spark.sql.shuffle.partitions", str(SHUFFLE_PARTITIONS))
     spark.sparkContext.setLogLevel("WARN")
 

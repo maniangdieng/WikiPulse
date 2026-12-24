@@ -53,6 +53,10 @@ SHUFFLE_PARTITIONS = 8
 # Le worker n'a que 1 Go d'exécuteurs, partagé avec flux_silver (#14) : 512 Mo et 1 cœur chacun.
 RESSOURCES = {"spark.cores.max": "1", "spark.executor.memory": "512m"}
 
+# Après une panne, le retard est lu en plusieurs lots au lieu d'un seul, qui pourrait dépasser la
+# mémoire (collect() sur le driver). Par requête et par minute ; à ajuster après mesure.
+MAX_OFFSETS_PAR_LOT = 10_000
+
 SORTIES_VALIDES = ("console", "elasticsearch", "iceberg")
 
 # Colonnes de lake.gold.indicateurs_temps_reel (sql/gold_indicateurs.sql), dans l'ordre de la table.
@@ -99,6 +103,7 @@ def lire_evenements(spark, cfg):
         .option("kafka.bootstrap.servers", cfg.kafka_bootstrap)
         .option("subscribe", TOPIC_RECENTCHANGE)
         .option("startingOffsets", "latest")
+        .option("maxOffsetsPerTrigger", MAX_OFFSETS_PAR_LOT)
         .load()
     )
     return parser_evenements(brut)

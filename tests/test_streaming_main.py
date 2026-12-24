@@ -8,7 +8,7 @@ from spark.streaming import main as point_entree
 def test_une_session_pour_les_indicateurs_et_l_archive(monkeypatch):
     spark, appels = MagicMock(), []
     monkeypatch.delenv("STREAMING_SORTIE", raising=False)
-    monkeypatch.setattr(point_entree, "creer_spark", lambda nom, cfg: spark)
+    monkeypatch.setattr(point_entree, "creer_spark", lambda nom, cfg, conf: spark)
     monkeypatch.setattr(
         point_entree.streaming_job,
         "demarrer_indicateurs",
