@@ -115,3 +115,12 @@ def test_exporter_ne_remplace_pas_le_fichier_genere(tmp_path):
     subprocess.run(["bash", str(tmp_path / "dashboard" / "exporter.sh")], env=env, check=True)
     assert versionne.read_text() == "genere\n"
     assert (tmp_path / "dashboard" / "kibana_export.local.ndjson").read_text() == "export\n"
+
+
+def test_vues_de_donnees_sur_les_index_du_groupe(monkeypatch):
+    """Serveur DataPulse (#99) : les vues lisent g3-*, les identifiants ne changent pas."""
+    monkeypatch.delenv("ES_INDEX_PREFIX", raising=False)
+    monkeypatch.setenv("GROUPE", "g3")
+    vues = {o["id"]: o["attributes"]["title"] for o in generer.vues_de_donnees()}
+    assert vues["wikipulse-temps-reel"] == "g3-temps-reel"
+    assert vues["wikipulse-batch"] == "g3-batch"

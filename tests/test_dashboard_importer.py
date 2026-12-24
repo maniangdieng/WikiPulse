@@ -74,3 +74,32 @@ def test_json_du_compte_correcteur_garde_les_caracteres_speciaux(tmp_path):
     assert utilisateur["roles"] == ["wikipulse_lecteur"]
     corps_role = next(corps for url, corps in lignes if url.endswith("/_security/role/wikipulse_lecteur"))
     assert json.loads(corps_role)["indices"][0]["names"] == ["wikipulse-*"]
+
+
+def test_groupe_de_la_ligne_de_commande_prime_sur_env_vide(tmp_path):
+    """.env copié du modèle contient « GROUPE= » : le mode serveur doit rester actif (#99)."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    curl = bin_dir / "curl"
+    faux_curl = '#!/bin/sh\necho "$@" >> "$ENREGISTREMENT"\necho \'{"success":true}\'\n'
+    curl.write_text(faux_curl, encoding="utf-8")
+    curl.chmod(curl.stat().st_mode | stat.S_IEXEC)
+    fichier_env = tmp_path / "env"
+    fichier_env.write_text("GROUPE=\n", encoding="utf-8")
+    enregistrement = tmp_path / "requetes.txt"
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "ENV_FILE": str(fichier_env),
+        "GROUPE": "g3",
+        "KIBANA_USER": "g3e1",
+        "KIBANA_PASSWORD": "factice",
+        "ENREGISTREMENT": str(enregistrement),
+    }
+
+    resultat = subprocess.run(
+        ["bash", str(SCRIPT.resolve())], env=env, capture_output=True, text=True, timeout=60, check=False
+    )
+
+    assert resultat.returncode == 0, resultat.stderr
+    assert "/s/g3/api/saved_objects/_import" in enregistrement.read_text(encoding="utf-8")

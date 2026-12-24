@@ -14,8 +14,14 @@ Ce script est la seule source du fichier. Après un essai de réglage dans Kiban
 
 from __future__ import annotations
 
+import argparse
 import json
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # pour importer common/
+
+from common.config import charger_config  # noqa: E402
 
 SORTIE = Path(__file__).parent / "kibana_export.ndjson"
 ID_TABLEAU = "wikipulse-tableau-de-bord"
@@ -27,12 +33,12 @@ FENETRE_TERMINEE = 'fenetre_fin <= "now"'
 # Fenêtre glissante qui couvre les 15 dernières minutes : elle a commencé il y a 13 à 16 minutes.
 DERNIERE_FENETRE_15MIN = 'fenetre_debut >= "now-16m" and fenetre_debut <= "now-13m"'
 
-VUES = {  # id -> (alias, champ de temps)
-    "wikipulse-temps-reel": ("wikipulse-temps-reel", "fenetre_debut"),
-    "wikipulse-croise": ("wikipulse-croise", "fenetre_debut"),
+VUES = {  # id -> (famille d'index, champ de temps)
+    "wikipulse-temps-reel": ("temps-reel", "fenetre_debut"),
+    "wikipulse-croise": ("croise", "fenetre_debut"),
     # Les indicateurs batch sont datés du jour des consultations (novembre) : sans champ de temps,
     # ils ne dépendent pas de la période choisie pour le temps réel.
-    "wikipulse-batch": ("wikipulse-batch", None),
+    "wikipulse-batch": ("batch", None),
 }
 
 
@@ -153,7 +159,10 @@ def visualisations():
 
 def vues_de_donnees():
     objets = []
-    for id_, (titre, champ_temps) in VUES.items():
+    cfg = charger_config()
+    for id_, (famille, champ_temps) in VUES.items():
+        # L'id reste stable ; seul l'alias lu change (wikipulse-* en local, g3-* sur le serveur).
+        titre = cfg.alias_es(famille)
         attributs = {"title": titre, "name": titre}
         if champ_temps:
             attributs["timeFieldName"] = champ_temps
@@ -207,10 +216,15 @@ def objets():
     return [*vues_de_donnees(), *visuels, tableau_de_bord(visuels)]
 
 
-def main():
+def main(argv=None):
+    analyseur = argparse.ArgumentParser(description="Génère l'export du tableau de bord Kibana.")
+    analyseur.add_argument("--sortie", type=Path, default=SORTIE)
+    sortie = analyseur.parse_args(argv).sortie
+    if charger_config().groupe and sortie == SORTIE:
+        analyseur.error("avec GROUPE, préciser --sortie : le fichier versionné garde les noms locaux")
     lignes = [json.dumps(o, ensure_ascii=False, sort_keys=True) for o in objets()]
-    SORTIE.write_text("\n".join(lignes) + "\n", encoding="utf-8")
-    print(f"{len(lignes)} objets écrits dans {SORTIE}")
+    sortie.write_text("\n".join(lignes) + "\n", encoding="utf-8")
+    print(f"{len(lignes)} objets écrits dans {sortie}")
 
 
 if __name__ == "__main__":
