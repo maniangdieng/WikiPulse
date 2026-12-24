@@ -36,6 +36,7 @@ from pyspark.sql import types as T
 from common.config import TOPIC_RECENTCHANGE, WIKIS_SUIVIS, Config, charger_config
 from common.logs import get_logger
 from common.spark import creer_spark
+from common.verrous import ECRITURE_ICEBERG
 from serving.elastic import construire_actions, creer_client, envoyer
 from spark.streaming import croises
 
@@ -257,9 +258,10 @@ def ecrire_iceberg(base, table, vue, indicateur):
     if bornes["mini"] is None:
         return 0
     complet.createOrReplaceTempView(vue)
-    complet.sparkSession.sql(
-        requete_fusion_indicateurs(vue, table, bornes["mini"], bornes["maxi"], indicateur)
-    )
+    with ECRITURE_ICEBERG:
+        complet.sparkSession.sql(
+            requete_fusion_indicateurs(vue, table, bornes["mini"], bornes["maxi"], indicateur)
+        )
     return complet.count()
 
 

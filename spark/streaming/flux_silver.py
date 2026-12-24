@@ -25,6 +25,7 @@ from pyspark.sql import types as T
 from common.config import TOPIC_RECENTCHANGE, WIKIS_SUIVIS, charger_config
 from common.logs import get_logger
 from common.spark import creer_spark
+from common.verrous import ECRITURE_ICEBERG
 
 # Un lot toutes les 5 min : un commit Iceberg par lot, donc 5 fois moins de petits fichiers et de
 # snapshots qu'à 1 min, et un MERGE qui ralentit moins vite. Ce silver est un historique, pas une vue live.
@@ -107,7 +108,8 @@ def ecrire_lot(table: str, log):
                 bornes = valides.agg(F.min("ts").alias("mini"), F.max("ts").alias("maxi")).first()
                 vue = f"lot_flux_silver_{numero_lot}"
                 valides.createOrReplaceTempView(vue)
-                lot.sparkSession.sql(requete_fusion(vue, table, bornes["mini"], bornes["maxi"]))
+                with ECRITURE_ICEBERG:
+                    lot.sparkSession.sql(requete_fusion(vue, table, bornes["mini"], bornes["maxi"]))
             # Jamais de ligne dans le journal : elle contient un user_hash
             log.info("lot %d : %d événements suivis, %d valides fusionnés", numero_lot, recus, nb)
         finally:
