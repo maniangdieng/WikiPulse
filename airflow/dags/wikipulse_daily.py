@@ -1,4 +1,4 @@
-"""DAG quotidien WikiPulse (issue #25)."""
+"""DAG batch WikiPulse sur le serveur partagé DataPulse (#25, #26, #97)."""
 
 from __future__ import annotations
 
@@ -6,68 +6,86 @@ import logging
 from datetime import timedelta
 
 import pendulum
-from airflow.operators.bash import BashOperator
-from airflow.operators.python import PythonOperator
+from airflow.providers.apache.spark.operators.spark_submit import SparkSubmitOperator
+from airflow.providers.standard.operators.bash import BashOperator
+from airflow.sdk import DAG
+from airflow.timetables.interval import CronDataIntervalTimetable
 
-from airflow import DAG
-
-WORKER = "wikipulse-spark-worker"
-SUBMIT = "/opt/spark/bin/spark-submit"
-JOBS = "/opt/wikipulse/spark/batch"
+RACINE = "/opt/datapulse/groupes/g3"
+GROUPE = "g3"
+POOL = "spark"
 
 
 def alerte_echec(context):
-    """Signaler l'échec définitif d'une tâche."""
+    """Signaler l'échec définitif sans exposer le contenu de l'exception."""
     ti = context["task_instance"]
-
     logging.getLogger(__name__).error(
-        "ALERTE WikiPulse : DAG=%s, tâche=%s, exécution=%s, erreur=%s",
-        ti.dag_id,
-        ti.task_id,
-        ti.run_id,
-        context.get("exception"),
+        "ALERTE WikiPulse : DAG=%s, tâche=%s, exécution=%s",
+        ti.dag_id, ti.task_id, ti.run_id,
     )
 
 
-def executer_dans(conteneur: str, commande: list[str]) -> None:
-    """Exécuter une commande dans un conteneur existant."""
-    import docker
-
-    client = docker.from_env()
-    try:
-        resultat = client.containers.get(conteneur).exec_run(commande)
-    finally:
-        client.close()
-
-    logging.getLogger(__name__).info(
-        "%s", resultat.output.decode("utf-8", "replace")
-    )
-
-    if resultat.exit_code != 0:
-        raise RuntimeError(
-            f"{' '.join(commande)} : "
-            f"code {resultat.exit_code} dans {conteneur}"
-        )
-
-
-def tache_spark(task_id: str, script: str) -> PythonOperator:
-    """Créer une tâche Spark exécutée dans le worker existant."""
-    return PythonOperator(
+def tache_spark(
+    task_id: str, script: str, variables: dict[str, str] | None = None,
+) -> SparkSubmitOperator:
+    """Soumettre un job au cluster partagé avec les ressources autorisées."""
+    return SparkSubmitOperator(
         task_id=task_id,
-        python_callable=executer_dans,
-        op_args=[
-            WORKER,
-            [SUBMIT, f"{JOBS}/{script}", "--date", "{{ ds }}"],
-        ],
+        application=f"{RACINE}/{script}",
+        application_args=["--date", "{{ ds }}"],
+        pool=POOL,
+        pool_slots=1,
+        env_vars={
+            "GROUPE": GROUPE,
+            "PYTHONPATH": RACINE,
+            "HADOOP_USER_NAME": GROUPE,
+            **(variables or {}),
+        },
+        deploy_mode="client",
+        num_executors=1,
+        executor_cores=1,
+        total_executor_cores=1,
+        executor_memory="1g",
+        driver_memory="512m",
+        name=f"g3_{task_id}",
+        verbose=False,
+        do_xcom_push=False,
     )
+
+
+# Le résultat MapReduce est dérivé des mêmes fichiers que la Bronze.
+# On remplace seulement notre sortie de la date, après réussite du job.
+COMMANDE_MAPREDUCE = """
+set -euo pipefail
+[[ "$JOUR" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]
+entree="/datalake/g3/bronze/pageviews/date=$JOUR/*.gz"
+parent="/datalake/g3/mapreduce"
+sortie="$parent/date=$JOUR"
+temporaire="$parent/date=$JOUR.tmp"
+hdfs dfs -mkdir -p "$parent"
+if hdfs dfs -test -e "$temporaire"; then
+    hdfs dfs -rm -r "$temporaire"
+fi
+hadoop jar "$HADOOP_STREAMING_JAR" \\
+    -D mapreduce.job.reduces=1 \\
+    -files "$RACINE/mapreduce/mapper.py,$RACINE/mapreduce/reducer.py" \\
+    -input "$entree" -output "$temporaire" \\
+    -mapper "python3 mapper.py" -combiner "python3 reducer.py" \\
+    -reducer "python3 reducer.py"
+if hdfs dfs -test -e "$sortie"; then
+    hdfs dfs -rm -r "$sortie"
+fi
+hdfs dfs -mv "$temporaire" "$sortie"
+"""
 
 
 with DAG(
-    dag_id="wikipulse_daily",
-    description="Pipeline batch quotidien WikiPulse",
+    dag_id="g3_batch_quotidien",
+    description="Pipeline batch quotidien WikiPulse sur DataPulse",
     start_date=pendulum.datetime(2026, 11, 1, 3, tz="UTC"),
     end_date=pendulum.datetime(2026, 11, 14, 3, tz="UTC"),
-    schedule="0 3 * * *",
+    # Conserver {{ ds }} comme date du jour traité, même sous Airflow 3.
+    schedule=CronDataIntervalTimetable("0 3 * * *", timezone="UTC"),
     catchup=True,
     max_active_runs=1,
     default_args={
@@ -76,33 +94,45 @@ with DAG(
         "retry_delay": timedelta(minutes=5),
         "on_failure_callback": alerte_echec,
     },
-    tags=["wikipulse", "batch"],
+    tags=["g3", "wikipulse", "batch"],
 ) as dag:
-
-    # À adapter après résolution de l'ingestion WebHDFS (#11).
     ingestion = BashOperator(
         task_id="ingestion_pageviews",
-        bash_command=(
-            "cd /opt/wikipulse && "
-            "python -m ingestion.pageviews --date {{ ds }}"
-        ),
+        bash_command='python -m ingestion.pageviews --date "$JOUR"',
+        cwd=RACINE,
+        env={"GROUPE": GROUPE, "HADOOP_USER_NAME": GROUPE, "JOUR": "{{ ds }}"},
+        append_env=True,
+        do_xcom_push=False,
     )
 
-    bronze = tache_spark(
-        "chargement_bronze",
-        "load_bronze_pageviews.py",
+    bronze = tache_spark("chargement_bronze", "spark/batch/load_bronze_pageviews.py")
+    silver = tache_spark("transformation_silver", "spark/batch/silver_pageviews.py")
+    gold = tache_spark("transformation_gold", "spark/batch/silver_to_gold.py")
+    qualite = tache_spark("controles_qualite", "spark/batch/controles_qualite.py")
+
+    elasticsearch = tache_spark(
+        "chargement_elasticsearch",
+        "serving/load_gold.py",
+        {"ES_PASSWORD": "{{ var.value.g3_es_password }}"},
     )
 
-    silver = tache_spark(
-        "transformation_silver",
-        "silver_pageviews.py",
+    mapreduce = BashOperator(
+        task_id="comparaison_mapreduce",
+        bash_command=COMMANDE_MAPREDUCE,
+        cwd=RACINE,
+        env={
+            "GROUPE": GROUPE,
+            "HADOOP_USER_NAME": GROUPE,
+            "RACINE": RACINE,
+            "JOUR": "{{ ds }}",
+        },
+        append_env=True,
+        pool=POOL,
+        pool_slots=1,
+        do_xcom_push=False,
     )
 
-    gold = tache_spark(
-        "transformation_gold",
-        "silver_to_gold.py",
-    )
-
-    qualite = tache_spark("controles_qualite", "controles_qualite.py")
-
-    ingestion >> bronze >> silver >> gold >> qualite
+    # Le serveur n'archive pas les événements bruts (#96). Silver recentchange
+    # est alimentée par le streaming, pas par une réécriture à partir du brut.
+    ingestion >> bronze >> silver >> gold >> qualite >> elasticsearch
+    ingestion >> mapreduce
