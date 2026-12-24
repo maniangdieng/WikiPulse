@@ -53,7 +53,7 @@ def test_avec_groupe_les_noms_du_serveur(serveur):
     assert cfg.chemin_checkpoint("streaming_es_ind1") == "/datalake/g3/_checkpoints/streaming_es_ind1"
     assert cfg.uri_hdfs(cfg.chemin_checkpoint("x")) == "hdfs://namenode:8020/datalake/g3/_checkpoints/x"
     assert cfg.table("silver", "pageviews") == "lake.g3_silver.pageviews"
-    assert cfg.espace("quarantine") == "lake.g3_quarantine"
+    assert cfg.table("quarantine", "pageviews") == "lake.g3_silver.pageviews_quarantaine"
     assert topic_recentchange() == "g3.events"
     assert cfg.alias_es("croise") == "g3-croise"
     serveur.setenv("ES_PASSWORD", "y")
@@ -100,7 +100,15 @@ def test_scripts_sql_reecrits_pour_le_groupe(serveur):
     assert "lake.g3_gold.fait_consultation.snapshots" in demo and "lake.g3_demo.dim_wiki" in demo
 
 
+def test_quarantaine_repliee_dans_silver(serveur):
+    silver = " ".join(preparer(RACINE / "sql" / "silver.sql"))
+    assert "lake.g3_silver.pageviews_quarantaine" in silver
+    assert "lake.g3_silver.recentchange_quarantaine" in silver
+    assert "quarantine" not in silver
+
+
 def test_scripts_sql_inchanges_sans_groupe(env_vide):
+    assert "lake.quarantine.pageviews" in " ".join(preparer(RACINE / "sql" / "silver.sql"))
     assert preparer(RACINE / "sql" / "bronze.sql")[0] == "CREATE NAMESPACE IF NOT EXISTS lake.bronze"
 
 
