@@ -51,16 +51,26 @@ SparkSubmitOperator(..., pool="spark", env_vars={"GROUPE": "g3", "HASH_SALT": "{
 BashOperator(..., env={"GROUPE": "g3", "ES_PASSWORD": "{{ var.value.g3_es_password }}"}, append_env=True)
 ```
 
-Dans du code Python de DAG : `from airflow.sdk import Variable` puis `Variable.get("g3_hash_salt")`, ou
-`from airflow.hooks.base import BaseHook` puis `BaseHook.get_connection("g3_elasticsearch")`
-(`host`, `port`, `login`, `password`).
+Dans du code Python de DAG, **sur le serveur seulement (Airflow 3.4)** : `from airflow.sdk import Variable` puis
+`Variable.get("g3_hash_salt")`, ou `from airflow.hooks.base import BaseHook` puis
+`BaseHook.get_connection("g3_elasticsearch")` (`host`, `port`, `login`, `password`). `airflow.sdk` n'existe pas
+dans notre Airflow local (2.10.4), où l'import est `from airflow.models import Variable`. Les gabarits
+`{{ var.value.… }}` marchent dans les deux versions.
 
 - **Ne lire que les noms qui commencent par `g3_`** : lire ceux d'un autre groupe est une fraude, visible
   dans le dépôt. `tests/test_dags_reglages_groupe.py` refuse tout autre nom dans `airflow/dags/`.
-- **Ne jamais afficher un secret** (`print`, journal) : le même test refuse un `print` ou un `log` d'une
-  valeur lue dans Airflow.
-- Les noms autres que ceux de la fiche (`g3_kafka_topic`, `g3_hash_salt`, `g3_es_password`) sont à vérifier dans
-  l'interface Airflow (Admin › Variables) avant de les utiliser. Une clé supplémentaire se demande à
+- **Ne jamais afficher un secret** (`print`, journal) : le même test refuse un `print` ou un appel de
+  journal (`log.info`, `logging.warning`…) qui reçoit une valeur lue dans Airflow, directement ou par une
+  variable Python qui la contient. Il ne suit pas une valeur passée d'une fonction à une autre : la relecture
+  reste nécessaire.
+- **Le sel peut s'afficher en clair dans l'interface Airflow.** Airflow ne masque une valeur que si le nom
+  de la variable contient un mot comme `password`, `secret` ou `token` (réglage `sensitive_var_conn_names`).
+  `g3_es_password` est donc masqué, mais pas `g3_hash_salt` : le sel passé par `env_vars` serait lisible
+  dans l'onglet « Rendered Template » d'une tâche, sur un Airflow partagé par six groupes. À vérifier sur
+  le serveur avec un premier run ; s'il apparaît, demander à l'enseignante d'ajouter `salt` à
+  `sensitive_var_conn_names` ou de renommer la variable (question posée dans #101).
+- Les noms autres que ceux de la fiche (`g3_kafka_topic`, `g3_hash_salt`, `g3_es_password`) sont à vérifier
+  dans l'interface Airflow (Admin › Variables) avant de les utiliser. Une clé supplémentaire se demande à
   l'enseignante.
 
 ## 1. Temps
