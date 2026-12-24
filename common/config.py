@@ -166,14 +166,26 @@ class Config:
         return f"{self.iceberg_catalog}.{self.iceberg_prefixe}{zone}"
 
     def table(self, zone: str, nom: str) -> str:
-        """Nom complet d'une table, ex. lake.silver.pageviews (lake.g3_silver.pageviews sur le serveur)."""
+        """Nom complet d'une table, ex. lake.silver.pageviews (lake.g3_silver.pageviews sur le serveur).
+
+        Le serveur ne donne pas d'espace de quarantaine au groupe (#100) : les rejets vont dans
+        silver, ex. lake.g3_silver.pageviews_quarantaine.
+        """
+        if zone == "quarantine" and self.groupe:
+            return f"{self.espace('silver')}.{nom}_quarantaine"
         return f"{self.espace(zone)}.{nom}"
 
     def qualifier_sql(self, texte: str) -> str:
         """Réécrit lake.<zone> (et lake.demo) dans un script de sql/ pour l'espace du groupe.
 
         Les scripts restent écrits avec lake.gold.… : ils se lisent tels quels en local.
+        Sur le serveur, les noms de quarantaine suivent le même repli que table().
         """
+        if self.groupe:
+            texte = re.sub(
+                r"\blake\.quarantine\.(\w+)", lambda m: self.table("quarantine", m.group(1)), texte
+            )
+            texte = re.sub(r"\blake\.quarantine\b", "lake.silver", texte)
         zones = "|".join((*ZONES, "demo"))
         return re.sub(
             rf"\blake\.({zones})\b",

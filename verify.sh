@@ -199,6 +199,8 @@ try:
     prefixe = http(f"{rest}/v1/config").get("overrides", {}).get("prefix")
     base = f"{rest}/v1/{prefixe}" if prefixe else f"{rest}/v1"
     for zone in ZONES:
+        if zone == "quarantine" and cfg.groupe:
+            continue  # serveur : les tables *_quarantaine sont listées avec silver
         espace = f"{cfg.iceberg_prefixe}{zone}"
         try:
             tables = [t["name"] for t in http(f"{base}/namespaces/{espace}/tables").get("identifiers", [])]
@@ -214,7 +216,8 @@ try:
             lignes = int(instantane["summary"].get("total-records", 0)) if instantane else 0
             # Une quarantaine vide est une bonne nouvelle ; une table vide ailleurs, un pipeline arrêté.
             texte = f"{espace}.{table} : {lignes:,} ligne(s)".replace(",", " ")
-            (ok if lignes else (avert if zone == "quarantine" else ko))(texte)
+            rejets = zone == "quarantine" or table.endswith("_quarantaine")
+            (ok if lignes else (avert if rejets else ko))(texte)
 except Exception as erreur:  # noqa: BLE001
     ko(f"catalogue REST injoignable sur {rest} ({raison(erreur)}) : régler ICEBERG_REST_URI")
 

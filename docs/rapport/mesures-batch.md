@@ -47,3 +47,16 @@ demandent plus d'un jour de calcul en continu, sans marge pour une relance, et l
 
 À refaire sur la VM dès qu'elle est disponible. Piste d'optimisation de l'étape silver : filtrer les wikis
 non suivis avant la recherche des doublons (non mesurée).
+
+## Références historiques avec 1 Go (#100, 24 décembre 2026)
+
+Même machine de développement, avec les réglages du serveur DataPulse : 1 exécuteur de 1 Go (2 cœurs),
+pilote 512 Mo, Spark 4.1.4.
+
+| Étape | Données | Durée (s) | Résultat |
+|---|---|---|---|
+| `references_historiques --refs vues --date 2026-11-04` | 2 journées dans le fait gold (74 millions de lignes) | 296 | réussi : 12 337 067 lignes dans `ref_vues_pages`, 168 dans `ref_vues_horaires` |
+
+Non mesuré : les 14 journées complètes, la référence du flux (`--refs modifs`, archive locale trop petite)
+et le serveur DataPulse (Spark 4.1.1). Les tables de référence doivent exister avant le job
+(`sql/gold_indicateurs.sql`).

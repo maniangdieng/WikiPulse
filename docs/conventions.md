@@ -168,6 +168,9 @@ Catalogue Spark : **`lake`** (type REST). Espaces de noms : `bronze`, `silver`, 
 | `lake.gold.dim_temps`, `dim_wiki`, `dim_page`, `dim_acces` | dimensions | #17 | @Yahyadrame |
 | `lake.gold.indicateurs_temps_reel` | agrégats fenêtrés du streaming | #22, #23 | @MameDiarra-D |
 
+Sur le serveur DataPulse (`GROUPE=g3`), le groupe n'a pas d'espace de quarantaine : les rejets vont
+dans `lake.g3_silver.pageviews_quarantaine` et `lake.g3_silver.recentchange_quarantaine` (#100).
+
 Le schéma de colonnes de chaque table est défini dans `sql/` par son responsable, puis reporté ici.
 
 Schéma en étoile gold : voir [`schema-etoile.md`](schema-etoile.md).
