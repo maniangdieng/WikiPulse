@@ -3,10 +3,13 @@
 import json
 from unittest.mock import Mock
 
-from kafka.errors import KafkaTimeoutError
+import pytest
+from confluent_kafka import KafkaError, KafkaException
 
 import ingestion.collecteur_eventstreams as collecteur
 import ingestion.producer as pub
+
+ERREUR = KafkaException(KafkaError(KafkaError._TIMED_OUT))
 
 EVENEMENT = json.dumps(
     {"wiki": "frwiki", "title": "Dakar", "user": "Exemple"}
@@ -19,15 +22,15 @@ class ProducteurEnPanne:
     def __init__(self):
         self.appels = 0
 
-    def send(self, *args, **kwargs):
+    def produce(self, *args, **kwargs):
         self.appels += 1
-        raise KafkaTimeoutError("Kafka absent")
+        raise ERREUR
+
+    def poll(self, timeout=0):
+        return 0
 
     def flush(self, timeout=None):
-        raise KafkaTimeoutError("Flush impossible")
-
-    def close(self, timeout=None):
-        raise KafkaTimeoutError("Fermeture impossible")
+        raise ERREUR
 
 
 def test_kafka_en_panne_ne_leve_pas_et_met_en_pause(
@@ -96,9 +99,9 @@ def test_reprise_apres_la_pause(tmp_path, monkeypatch):
     )
 
     producteur = Mock()
-    producteur.send.side_effect = [
-        KafkaTimeoutError("Kafka absent"),
-        Mock(),
+    producteur.produce.side_effect = [
+        ERREUR,
+        None,
     ]
 
     instant = [100.0]
@@ -113,11 +116,14 @@ def test_reprise_apres_la_pause(tmp_path, monkeypatch):
 
     instant[0] = 130.0
     assert kafka.publier(EVENEMENT) is False
-    assert producteur.send.call_count == 1
+    assert producteur.produce.call_count == 1
 
     instant[0] = 161.0
     assert kafka.publier(EVENEMENT) is True
-    assert producteur.send.call_count == 2
+    assert producteur.produce.call_count == 2
+    # Le fichier est actualisé par la confirmation, pas par produce().
+    assert not pub.LAST_SEND_FILE.exists()
+    producteur.produce.call_args.kwargs["callback"](None, None)
     assert pub.LAST_SEND_FILE.exists()
 
 
@@ -145,3 +151,12 @@ def test_position_sauvegardee_malgre_panne_kafka(
         ) == "event-42"
 
         assert (tmp_path / "archive.jsonl").stat().st_size > 0
+
+
+def test_archive_interdite_sur_serveur(tmp_path, monkeypatch):
+    monkeypatch.setenv("GROUPE", "g3")
+    racine = tmp_path / "archive"
+    monkeypatch.setattr(collecteur, "ARCHIVE_ROOT", racine)
+    with pytest.raises(RuntimeError, match="Archive brute interdite"):
+        collecteur.collecter({"flag": False})
+    assert not racine.exists()
