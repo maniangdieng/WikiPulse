@@ -46,7 +46,12 @@ def creer_client(url):
     """Client Elasticsearch ; compte elastic (ELASTIC_PASSWORD) en local, g3 (ES_PASSWORD) sur le serveur."""
     from elasticsearch import Elasticsearch  # import tardif : le reste marche sans la bibliothèque
 
-    return Elasticsearch(url, basic_auth=charger_config().identifiants_es())
+    return Elasticsearch(
+        url,
+        basic_auth=charger_config().identifiants_es(),
+        request_timeout=60,
+        retry_on_timeout=True,
+    )
 
 
 def envoyer(client, actions):

@@ -36,6 +36,7 @@ from pyspark.sql import types as T
 from common.config import TOPIC_RECENTCHANGE, WIKIS_SUIVIS, Config, charger_config
 from common.logs import get_logger
 from common.spark import creer_spark
+from common.verrous import ECRITURE_ICEBERG
 from serving.elastic import construire_actions, creer_client, envoyer
 from spark.streaming import croises
 
@@ -51,6 +52,10 @@ SHUFFLE_PARTITIONS = 8
 
 # Le worker n'a que 1 Go d'exécuteurs, partagé avec flux_silver (#14) : 512 Mo et 1 cœur chacun.
 RESSOURCES = {"spark.cores.max": "1", "spark.executor.memory": "512m"}
+
+# Après une panne, le retard est lu en plusieurs lots au lieu d'un seul, qui pourrait dépasser la
+# mémoire (collect() sur le driver). Par requête et par minute ; à ajuster après mesure.
+MAX_OFFSETS_PAR_LOT = 10_000
 
 SORTIES_VALIDES = ("console", "elasticsearch", "iceberg")
 
@@ -98,6 +103,7 @@ def lire_evenements(spark, cfg):
         .option("kafka.bootstrap.servers", cfg.kafka_bootstrap)
         .option("subscribe", TOPIC_RECENTCHANGE)
         .option("startingOffsets", "latest")
+        .option("maxOffsetsPerTrigger", MAX_OFFSETS_PAR_LOT)
         .load()
     )
     return parser_evenements(brut)
@@ -257,9 +263,10 @@ def ecrire_iceberg(base, table, vue, indicateur):
     if bornes["mini"] is None:
         return 0
     complet.createOrReplaceTempView(vue)
-    complet.sparkSession.sql(
-        requete_fusion_indicateurs(vue, table, bornes["mini"], bornes["maxi"], indicateur)
-    )
+    with ECRITURE_ICEBERG:
+        complet.sparkSession.sql(
+            requete_fusion_indicateurs(vue, table, bornes["mini"], bornes["maxi"], indicateur)
+        )
     return complet.count()
 
 
@@ -374,13 +381,8 @@ def demarrer(indicateur, nom, cles_id, cfg, sorties, croisements=(), publier_bas
     )
 
 
-def main():
-    cfg = charger_config()
-    sorties = lire_sorties()
-    spark = creer_spark(NOM_JOB, cfg=cfg, conf=RESSOURCES)
-    spark.conf.set("spark.sql.shuffle.partitions", str(SHUFFLE_PARTITIONS))
-    spark.sparkContext.setLogLevel("WARN")
-
+def demarrer_indicateurs(spark, cfg: Config, sorties):
+    """Démarre les requêtes des indicateurs 1 à 6 dans la session donnée, sans attendre leur fin."""
     evenements = lire_evenements(spark, cfg)
     cles = ("indicateur", "fenetre_debut", "wiki")  # ce qui identifie une ligne
     cles_page = (*cles, "titre")
@@ -399,6 +401,14 @@ def main():
     for nom, indicateur, cles_id, croisements, publier_base in requetes:
         demarrer(indicateur, nom, cles_id, cfg, sorties, croisements, publier_base)
 
+
+def main():
+    cfg = charger_config()
+    sorties = lire_sorties()
+    spark = creer_spark(NOM_JOB, cfg=cfg, conf=RESSOURCES)
+    spark.conf.set("spark.sql.shuffle.partitions", str(SHUFFLE_PARTITIONS))
+    spark.sparkContext.setLogLevel("WARN")
+    demarrer_indicateurs(spark, cfg, sorties)
     spark.streams.awaitAnyTermination()
 
 
