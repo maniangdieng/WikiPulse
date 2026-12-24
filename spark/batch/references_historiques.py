@@ -68,11 +68,17 @@ def reference_modifs_horaires(silver: DataFrame) -> DataFrame:
     toutes_journees = grille.groupBy("wiki", "heure").agg(
         F.count("*").alias("nb_jours_total"), F.sum("n").alias("total")
     )
-    return par_jour_semaine.join(toutes_journees, ["wiki", "heure"]).select(
+    # Une ligne pour les 7 jours dès que l'heure est couverte un jour quelconque : sans elle, un jour
+    # de semaine absent de l'archive n'aurait pas de repli « tous jours confondus ».
+    semaine = spark.range(1, 8).select(F.col("id").cast("int").alias("jour_semaine"))
+    complet = toutes_journees.crossJoin(semaine).join(
+        par_jour_semaine, ["wiki", "heure", "jour_semaine"], "left"
+    )
+    return complet.select(
         "wiki",
         F.col("jour_semaine").cast("int"),
         F.col("heure").cast("int"),
-        F.col("nb_jours_jour_semaine").cast("int"),
+        F.coalesce("nb_jours_jour_semaine", F.lit(0)).cast("int").alias("nb_jours_jour_semaine"),
         F.round(F.col("total_jour_semaine") / (60 * F.col("nb_jours_jour_semaine")), 4).alias(
             "moyenne_jour_semaine"
         ),

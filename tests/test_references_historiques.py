@@ -49,7 +49,9 @@ def test_un_wiki_sans_modification_compte_pour_zero(spark):
     jeudi = datetime(2026, 12, 10).date()
     ref = {
         r["wiki"]: r.asDict()
-        for r in reference_modifs_horaires(_silver(spark, _evenements(jeudi, 12, "frwiki", 60))).collect()
+        for r in reference_modifs_horaires(_silver(spark, _evenements(jeudi, 12, "frwiki", 60)))
+        .where("jour_semaine = 4")
+        .collect()
     }
 
     assert ref["frwiki"]["moyenne_jour_semaine"] == pytest.approx(1 / 1)  # 60 modifications / 60 minutes
@@ -75,6 +77,19 @@ def test_repli_toutes_journees_calcule_sur_plusieurs_jours_de_semaine(spark):
 
 
 @pytest.mark.spark
+def test_jour_de_semaine_absent_de_l_archive_garde_le_repli(spark):
+    jeudi = datetime(2026, 12, 10).date()
+    lignes = _evenements(jeudi, 8, "enwiki", 60)
+
+    ref = reference_modifs_horaires(_silver(spark, lignes)).where("wiki = 'enwiki' AND jour_semaine = 3")
+    mercredi = ref.collect()[0]
+
+    assert mercredi["nb_jours_jour_semaine"] == 0
+    assert mercredi["moyenne_jour_semaine"] is None
+    assert mercredi["moyenne_toutes_journees"] == 1.0
+
+
+@pytest.mark.spark
 def test_heure_partiellement_couverte_ignoree(spark):
     jeudi = datetime(2026, 12, 10).date()
     complet = _evenements(jeudi, 12, "frwiki", 60)
@@ -94,7 +109,8 @@ def test_seuls_les_types_edit_et_new_et_les_wikis_suivis_comptent(spark):
         (debut + timedelta(minutes=1), "commonswiki", "edit"),  # wiki non suivi
     ]
 
-    ref = {r["wiki"]: r.asDict() for r in reference_modifs_horaires(_silver(spark, lignes)).collect()}
+    jeudis = reference_modifs_horaires(_silver(spark, lignes)).where("jour_semaine = 4")
+    ref = {r["wiki"]: r.asDict() for r in jeudis.collect()}
 
     assert "commonswiki" not in ref
     assert ref["frwiki"]["moyenne_jour_semaine"] == pytest.approx(
