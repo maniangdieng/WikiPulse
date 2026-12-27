@@ -28,6 +28,26 @@ une note de 1 (défavorable) à 5 (favorable) et le total pondéré.
 
 Chaque colonne de poids totalise 100 %.
 
+### Comment la note « maîtrise par l'équipe » est fixée
+
+La note ne vient pas d'un vote : elle suit une règle unique, appliquée à toute l'équipe.
+
+| Note | Règle |
+|---|---|
+| 4 | Outil déployé, testé et relu dans le projet par plusieurs membres |
+| 3 | Outil vu en cours ou en atelier, pas encore utilisé dans le projet |
+| 2 | Outil jamais pratiqué par l'équipe |
+
+Aucun outil n'a 5 : personne ne l'a utilisé en production avant ce projet.
+
+| Outil | Elasticsearch | Cassandra | MongoDB | Kibana | Grafana | Superset |
+|---|---|---|---|---|---|---|
+| Maîtrise | 4 | 3 | 3 | 4 | 3 | 3 |
+
+Des notes individuelles ont été proposées en revue (par exemple Grafana 4). Nous gardons la règle
+ci-dessus parce qu'elle s'appuie sur ce qui a été fait dans le dépôt (issues #7, #24 ; PR #54, #67) et non
+sur une impression.
+
 ## 2. Base de restitution : Elasticsearch, Cassandra ou MongoDB
 
 | Critère (poids) | Elasticsearch | Cassandra | MongoDB |
@@ -36,11 +56,11 @@ Chaque colonne de poids totalise 100 %.
 | Latence (20 %) | **4** | 5 | 4 |
 | Scalabilité (10 %) | **4** | 5 | 4 |
 | Empreinte mémoire (25 %) | **2** | 2 | 3 |
-| Maîtrise par l'équipe (15 %) | **4** | 2 | 3 |
-| **Total (sur 5)** | **3,80** | **3,20** | **3,30** |
+| Maîtrise par l'équipe (15 %) | **4** | 3 | 3 |
+| **Total (sur 5)** | **3,80** | **3,35** | **3,30** |
 
 Points pondérés (poids × note) : Elasticsearch 1,50 + 0,80 + 0,40 + 0,50 + 0,60 ; Cassandra 0,90 + 1,00 +
-0,50 + 0,50 + 0,30 ; MongoDB 0,90 + 0,80 + 0,40 + 0,75 + 0,45.
+0,50 + 0,50 + 0,45 ; MongoDB 0,90 + 0,80 + 0,40 + 0,75 + 0,45.
 
 **Choix retenu : Elasticsearch (3,80).**
 
@@ -141,9 +161,9 @@ Les poids sont un choix de l'équipe. Voici ce qui change si l'on pèse davantag
 
 | Hypothèse | Elasticsearch | Cassandra | MongoDB |
 |---|---|---|---|
-| Poids de départ (30/20/10/25/15) | **3,80** | 3,20 | 3,30 |
-| Mémoire à 40 % (25/15/5/40/15) | **3,45** | 2,85 | 3,20 |
-| Adéquation à 20 % (20/20/10/25/25) | **3,70** | 3,10 | 3,30 |
+| Poids de départ (30/20/10/25/15) | **3,80** | 3,35 | 3,30 |
+| Mémoire à 40 % (25/15/5/40/15) | **3,45** | 3,00 | 3,20 |
+| Adéquation à 20 % (20/20/10/25/25) | **3,70** | 3,35 | 3,30 |
 
 | Hypothèse | Kibana | Grafana | Superset |
 |---|---|---|---|
