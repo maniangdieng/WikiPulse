@@ -1,6 +1,7 @@
 """Contrats des DAG DataPulse (#97), sans installer Airflow dans la CI."""
 
 import importlib.util
+import re
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -8,7 +9,10 @@ from types import SimpleNamespace
 
 import pytest
 
-DOSSIER_DAGS = Path(__file__).resolve().parents[1] / "airflow" / "dags"
+from common.sql import preparer
+
+DEPOT = Path(__file__).resolve().parents[1]
+DOSSIER_DAGS = DEPOT / "airflow" / "dags"
 
 
 class FauxDAG:
@@ -182,3 +186,47 @@ def test_callback_ne_journalise_pas_le_contenu_de_exception(charger_dag, caplog,
     })
     assert "ALERTE WikiPulse" in caplog.text
     assert "valeur-confidentielle-factice" not in caplog.text
+
+
+def test_creer_tables_manuel_et_sequentiel(charger_dag):
+    m = charger_dag("wikipulse_creer_tables")
+    assert m.dag.options["dag_id"] == "g3_creer_tables"
+    assert "g3" in m.dag.options["tags"]
+    assert m.dag.options["schedule"] is None
+    assert m.dag.options["catchup"] is False
+    assert m.dag.options["max_active_runs"] == 1
+    assert [t.options["task_id"] for t in m.taches] == [
+        "tables_bronze", "tables_silver", "tables_gold", "tables_gold_indicateurs",
+    ]
+    # Une tâche à la fois : une seule place du pool partagé.
+    for tache, suivante in zip(m.taches, m.taches[1:], strict=False):
+        assert tache.suivantes == [suivante]
+    assert m.taches[-1].suivantes == []
+
+
+def test_creer_tables_soumissions_spark(charger_dag):
+    m = charger_dag("wikipulse_creer_tables")
+    for tache, script in zip(m.taches, m.SCRIPTS, strict=True):
+        options = tache.options
+        assert options["application"] == "/opt/datapulse/groupes/g3/common/sql.py"
+        assert options["application_args"] == [f"/opt/datapulse/groupes/g3/sql/{script}.sql"]
+        assert options["pool"] == "spark"
+        assert options["pool_slots"] == 1
+        assert options["env_vars"]["GROUPE"] == "g3"
+        assert options["num_executors"] == options["executor_cores"] == options["total_executor_cores"] == 1
+        assert options["executor_memory"] == "1g"
+        assert options["driver_memory"] == "512m"
+
+
+def test_creer_tables_sans_risque_pour_les_donnees(charger_dag, monkeypatch):
+    """Relancer le DAG ne supprime rien et ne sort pas de l'espace du groupe."""
+    monkeypatch.setenv("GROUPE", "g3")
+    for variable in ("ICEBERG_CATALOG", "ICEBERG_NAMESPACE_PREFIX"):
+        monkeypatch.delenv(variable, raising=False)
+    for script in charger_dag("wikipulse_creer_tables").SCRIPTS:
+        requetes = preparer(DEPOT / "sql" / f"{script}.sql")
+        assert requetes
+        for requete in requetes:
+            assert re.match(
+                r"CREATE (NAMESPACE|TABLE) IF NOT EXISTS lake\.g3_(bronze|silver|gold)\b", requete
+            )

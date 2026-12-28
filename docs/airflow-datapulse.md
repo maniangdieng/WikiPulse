@@ -13,6 +13,10 @@ la validation d'exécution de ces DAG se fait sur DataPulse.
   après l'ingestion et écrit dans `/datalake/g3/mapreduce/date=AAAA-MM-JJ`.
 - `g3_fraicheur_streaming` : contrôle toutes les deux minutes, sans retry,
   seuil de cinq minutes dans `common/fraicheur_streaming.py`.
+- `g3_creer_tables` : crée les tables Iceberg `lake.g3_bronze`, `lake.g3_silver` et `lake.g3_gold`
+  avec les scripts de `sql/` (#32). Manuel, **à lancer une fois avant le premier batch et avant de
+  compter sur le streaming**, qui écrivent dans des tables existantes. Relançable sans perte
+  (`CREATE … IF NOT EXISTS`).
 - `g3_hello_wikipulse` : démonstration manuelle.
 - Chaque job Spark et MapReduce prend une place du pool partagé `spark`.
   Spark demande un exécuteur avec un cœur et 1 Go, driver de 512 Mo.
