@@ -9,17 +9,15 @@ from api.main import app, get_client
 class FauxElasticsearch:
     """Garde les requêtes reçues et renvoie des réponses préparées, dans l'ordre."""
 
-    def __init__(self, reponses=(), statut="green", panne=False):
+    def __init__(self, reponses=(), panne=False):
         self.reponses = list(reponses)
         self.requetes = []
-        self.statut = statut
         self.panne = panne
-        self.cluster = self
 
-    def health(self):
+    def count(self, **_requete):
         if self.panne:
             raise ConnectionError("ES éteint")
-        return {"status": self.statut}
+        return {"count": 0}
 
     def search(self, **requete):
         if self.panne:
@@ -45,14 +43,15 @@ def appeler():
 
 
 def test_health_ok(appeler):
-    reponse = appeler(FauxElasticsearch(statut="yellow"), "/health")
+    reponse = appeler(FauxElasticsearch(), "/health")
     assert reponse.status_code == 200
-    assert reponse.json() == {"statut": "ok", "elasticsearch": "yellow"}
+    assert reponse.json() == {"statut": "ok", "elasticsearch": "disponible"}
 
 
-def test_health_503_si_es_rouge_ou_injoignable(appeler):
-    assert appeler(FauxElasticsearch(statut="red"), "/health").status_code == 503
-    assert appeler(FauxElasticsearch(panne=True), "/health").status_code == 503
+def test_health_503_si_es_injoignable(appeler):
+    reponse = appeler(FauxElasticsearch(panne=True), "/health")
+    assert reponse.status_code == 503
+    assert reponse.json() == {"statut": "ko", "elasticsearch": "injoignable"}
 
 
 def test_ind1_filtre_wiki_et_duree(appeler):
