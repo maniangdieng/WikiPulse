@@ -22,8 +22,8 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Response
 # Même règle que common/config.py (#95), recopiée ici car l'image de l'API ne contient que api/ :
 # sans GROUPE, noms locaux ; avec GROUPE=g3 (serveur DataPulse), index g3-* et compte g3.
 _GROUPE = os.environ.get("GROUPE", "").strip()
-ALIAS = os.environ.get("ES_INDEX_PREFIX", "").strip() or (f"{_GROUPE}-" if _GROUPE else "wikipulse-")
-ALIAS += "temps-reel"
+PREFIXE_INDEX = os.environ.get("ES_INDEX_PREFIX", "").strip() or (f"{_GROUPE}-" if _GROUPE else "wikipulse-")
+ALIAS = PREFIXE_INDEX + "temps-reel"
 FORMAT_DATE = "%Y-%m-%dT%H:%M:%SZ"  # même format que le job streaming (UTC)
 
 MINUTES_MAX = 240
@@ -79,15 +79,19 @@ def _sources(reponse):
 
 @app.get("/health", tags=["supervision"])
 def health(client: Client, reponse: Response):
-    """200 si Elasticsearch répond et n'est pas rouge, 503 sinon."""
+    """200 si Elasticsearch répond dans le périmètre du groupe, 503 sinon.
+
+    On interroge nos propres index (g3-* via ES_INDEX_PREFIX) et non l'état du cluster :
+    le compte g3 n'a pas le privilège cluster `monitor`, donc `cluster.health()` renverrait
+    403 et ferait croire, à tort, qu'Elasticsearch est injoignable (healthcheck en échec).
+    `count` sur le motif g3-* reste dans notre périmètre et répond 200 même sans aucun index.
+    """
     try:
-        statut = client.cluster.health()["status"]
+        client.count(index=f"{PREFIXE_INDEX}*")
     except Exception:  # noqa: BLE001
         reponse.status_code = 503
         return {"statut": "ko", "elasticsearch": "injoignable"}
-    if statut == "red":
-        reponse.status_code = 503
-    return {"statut": "ok" if statut != "red" else "ko", "elasticsearch": statut}
+    return {"statut": "ok", "elasticsearch": "disponible"}
 
 
 @app.get("/indicateurs/modifications-par-minute", tags=["indicateurs"])
