@@ -13,7 +13,8 @@ CREATE TABLE IF NOT EXISTS lake.silver.pageviews (
     count_views         BIGINT,
     total_response_size BIGINT
 ) USING iceberg
-PARTITIONED BY (days(ts));
+PARTITIONED BY (days(ts))
+TBLPROPERTIES ('write.metadata.delete-after-commit.enabled'='true', 'write.metadata.previous-versions-max'='20');
 
 -- Lignes des wikis suivis rejetées : nombre_de_champs, titre_vide, nombre_invalide, doublon.
 CREATE TABLE IF NOT EXISTS lake.quarantine.pageviews (
@@ -21,7 +22,8 @@ CREATE TABLE IF NOT EXISTS lake.quarantine.pageviews (
     ts          TIMESTAMP,
     motif_rejet STRING
 ) USING iceberg
-PARTITIONED BY (days(ts));
+PARTITIONED BY (days(ts))
+TBLPROPERTIES ('write.metadata.delete-after-commit.enabled'='true', 'write.metadata.previous-versions-max'='20');
 
 -- Événements des 7 wikis suivis, sans pseudonyme ni IP (#16).
 CREATE TABLE IF NOT EXISTS lake.silver.recentchange (
@@ -34,7 +36,8 @@ CREATE TABLE IF NOT EXISTS lake.silver.recentchange (
     user_hash STRING,     -- HMAC-SHA256 du pseudonyme ou de l'IP
     meta_id   STRING
 ) USING iceberg
-PARTITIONED BY (days(ts));
+PARTITIONED BY (days(ts))
+TBLPROPERTIES ('write.metadata.delete-after-commit.enabled'='true', 'write.metadata.previous-versions-max'='20');
 
 -- Rejets : champ_obligatoire_absent, doublon. Pas de ligne brute (données personnelles).
 CREATE TABLE IF NOT EXISTS lake.quarantine.recentchange (
@@ -42,4 +45,5 @@ CREATE TABLE IF NOT EXISTS lake.quarantine.recentchange (
     ts          TIMESTAMP,
     motif_rejet STRING
 ) USING iceberg
-PARTITIONED BY (days(ts));
+PARTITIONED BY (days(ts))
+TBLPROPERTIES ('write.metadata.delete-after-commit.enabled'='true', 'write.metadata.previous-versions-max'='20');

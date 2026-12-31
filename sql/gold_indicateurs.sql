@@ -31,7 +31,8 @@ CREATE TABLE IF NOT EXISTS lake.gold.indicateurs_temps_reel (
     vues_historiques_heure DOUBLE,     -- ind6 : vues d'un wiki pendant la même heure, moyenne
     modifs_pour_100k_vues  DOUBLE      -- ind6 : intensité éditoriale
 ) USING iceberg
-PARTITIONED BY (days(fenetre_debut));
+PARTITIONED BY (days(fenetre_debut))
+TBLPROPERTIES ('write.metadata.delete-after-commit.enabled'='true', 'write.metadata.previous-versions-max'='20');
 
 -- Référence de l'indicateur 4 : modifications par minute selon wiki, jour de semaine et heure.
 -- Construite depuis lake.silver.recentchange (archive du flux, #14) par
@@ -44,7 +45,8 @@ CREATE TABLE IF NOT EXISTS lake.gold.ref_modifs_horaires (
     moyenne_jour_semaine    DOUBLE,  -- modifications par minute, même jour de semaine
     nb_jours_total          INT,     -- jours d'archive pour cette heure, tous jours confondus
     moyenne_toutes_journees DOUBLE   -- repli quand nb_jours_jour_semaine < 2
-) USING iceberg;
+) USING iceberg
+TBLPROPERTIES ('write.metadata.delete-after-commit.enabled'='true', 'write.metadata.previous-versions-max'='20');
 
 -- Référence de l'indicateur 5 : vues moyennes par jour de chaque page (depuis gold.fait_consultation).
 -- `titre` est normalisé (underscores, sans pourcentage) pour se joindre au titre du flux.
@@ -55,7 +57,8 @@ CREATE TABLE IF NOT EXISTS lake.gold.ref_vues_pages (
     nb_jours           INT,
     vues_moyennes_jour DOUBLE
 ) USING iceberg
-PARTITIONED BY (wiki);
+PARTITIONED BY (wiki)
+TBLPROPERTIES ('write.metadata.delete-after-commit.enabled'='true', 'write.metadata.previous-versions-max'='20');
 
 -- Référence de l'indicateur 6 : vues moyennes d'un wiki pendant une heure du jour.
 CREATE TABLE IF NOT EXISTS lake.gold.ref_vues_horaires (
@@ -63,4 +66,5 @@ CREATE TABLE IF NOT EXISTS lake.gold.ref_vues_horaires (
     heure                INT,     -- 0 … 23 (UTC)
     nb_jours             INT,
     vues_moyennes_heure  DOUBLE
-) USING iceberg;
+) USING iceberg
+TBLPROPERTIES ('write.metadata.delete-after-commit.enabled'='true', 'write.metadata.previous-versions-max'='20');

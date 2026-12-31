@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS lake.bronze.pageviews (
     ligne STRING,
     ts    TIMESTAMP
 ) USING iceberg
-PARTITIONED BY (days(ts));
+PARTITIONED BY (days(ts))
+TBLPROPERTIES ('write.metadata.delete-after-commit.enabled'='true', 'write.metadata.previous-versions-max'='20');
 
 -- Événement EventStreams brut : contient des pseudonymes et des IP en clair.
 -- Accès restreint, rétention 30 jours (purge à la fin de load_bronze_recentchange.py).
@@ -23,4 +24,5 @@ CREATE TABLE IF NOT EXISTS lake.bronze.recentchange (
     json STRING,
     ts   TIMESTAMP
 ) USING iceberg
-PARTITIONED BY (days(ts));
+PARTITIONED BY (days(ts))
+TBLPROPERTIES ('write.metadata.delete-after-commit.enabled'='true', 'write.metadata.previous-versions-max'='20');

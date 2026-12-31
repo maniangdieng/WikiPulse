@@ -14,7 +14,8 @@ CREATE TABLE IF NOT EXISTS lake.gold.dim_temps (
     heure        INT,
     jour_semaine INT,        -- 1 = lundi … 7 = dimanche
     est_weekend  BOOLEAN
-) USING iceberg;
+) USING iceberg
+TBLPROPERTIES ('write.metadata.delete-after-commit.enabled'='true', 'write.metadata.previous-versions-max'='20');
 
 -- Les 7 Wikipédias suivies.
 CREATE TABLE IF NOT EXISTS lake.gold.dim_wiki (
@@ -22,20 +23,23 @@ CREATE TABLE IF NOT EXISTS lake.gold.dim_wiki (
     wiki    STRING,  -- frwiki, enwiki…
     langue  STRING,  -- fr, en…
     nom     STRING   -- Français, Anglais…
-) USING iceberg;
+) USING iceberg
+TBLPROPERTIES ('write.metadata.delete-after-commit.enabled'='true', 'write.metadata.previous-versions-max'='20');
 
 -- Type d'accès : desktop ou mobile-web.
 CREATE TABLE IF NOT EXISTS lake.gold.dim_acces (
     id_acces BIGINT,  -- clé
     acces    STRING
-) USING iceberg;
+) USING iceberg
+TBLPROPERTIES ('write.metadata.delete-after-commit.enabled'='true', 'write.metadata.previous-versions-max'='20');
 
 -- Une ligne par page vue au moins une fois (ajout seul : une page n'est jamais supprimée).
 CREATE TABLE IF NOT EXISTS lake.gold.dim_page (
     id_page BIGINT,  -- clé, hash de (wiki, titre)
     wiki    STRING,
     titre   STRING
-) USING iceberg;
+) USING iceberg
+TBLPROPERTIES ('write.metadata.delete-after-commit.enabled'='true', 'write.metadata.previous-versions-max'='20');
 
 -- Une ligne par heure, wiki, accès et page. ts relie le fait à dim_temps.
 -- Partitionnement caché days(ts) : Iceberg déduit le jour de ts, les requêtes filtrées sur une
@@ -49,7 +53,8 @@ CREATE TABLE IF NOT EXISTS lake.gold.fait_consultation (
     count_views         BIGINT,
     total_response_size BIGINT
 ) USING iceberg
-PARTITIONED BY (days(ts));
+PARTITIONED BY (days(ts))
+TBLPROPERTIES ('write.metadata.delete-after-commit.enabled'='true', 'write.metadata.previous-versions-max'='20');
 
 -- Les 100 pages les plus vues par wiki et par jour, calculées une fois par le batch (#19) :
 -- regrouper des millions de pages prend plusieurs minutes, la requête 1 lit cette petite table.
@@ -59,4 +64,5 @@ CREATE TABLE IF NOT EXISTS lake.gold.top_pages_jour (
     titre STRING,
     vues  BIGINT
 ) USING iceberg
-PARTITIONED BY (date);
+PARTITIONED BY (date)
+TBLPROPERTIES ('write.metadata.delete-after-commit.enabled'='true', 'write.metadata.previous-versions-max'='20');
