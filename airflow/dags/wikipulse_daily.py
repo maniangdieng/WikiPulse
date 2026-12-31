@@ -55,6 +55,10 @@ def tache_spark(
 
 # Le résultat MapReduce est dérivé des mêmes fichiers que la Bronze.
 # On remplace seulement notre sortie de la date, après réussite du job.
+# Chemins ABSOLUS pour mapper/reducer : le serveur exécute hadoop-streaming en mode
+# LocalJobRunner (pas de YARN pour les groupes), où `-files` ne place pas les scripts dans
+# le répertoire de travail du sous-processus ; « python3 mapper.py » (relatif) échouait alors
+# avec « can't open file » (code 2). En local, $RACINE est visible depuis le sous-processus.
 COMMANDE_MAPREDUCE = """
 set -euo pipefail
 [[ "$JOUR" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]
@@ -70,8 +74,9 @@ hadoop jar "$HADOOP_STREAMING_JAR" \\
     -D mapreduce.job.reduces=1 \\
     -files "$RACINE/mapreduce/mapper.py,$RACINE/mapreduce/reducer.py" \\
     -input "$entree" -output "$temporaire" \\
-    -mapper "python3 mapper.py" -combiner "python3 reducer.py" \\
-    -reducer "python3 reducer.py"
+    -mapper "python3 $RACINE/mapreduce/mapper.py" \\
+    -combiner "python3 $RACINE/mapreduce/reducer.py" \\
+    -reducer "python3 $RACINE/mapreduce/reducer.py"
 if hdfs dfs -test -e "$sortie"; then
     hdfs dfs -rm -r "$sortie"
 fi
