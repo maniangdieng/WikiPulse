@@ -1,6 +1,6 @@
 # GRADING – Groupe 3 – Thème T3
 
-> Fiche pour le correcteur, à jour au 31 décembre 2026. Plateforme évaluée : le serveur partagé DataPulse
+> Fiche pour le correcteur, à jour au 1er janvier 2027. Plateforme évaluée : le serveur partagé DataPulse
 > (`https://10.158.31.80/`), accessible depuis le réseau de l'UASZ.
 
 ## Accès (identifiants : annexe confidentielle du rapport)
@@ -20,32 +20,46 @@ Le navigateur peut demander d'accepter le certificat : la plateforme utilise son
 
 ## État au moment du rendu
 
-- **Batch** : `g3_batch_quotidien` a réussi sur le serveur pour la journée du 4 novembre 2026 (environ 1 h 39).
-  C'est la seule journée chargée sur le serveur.
-- **Flux** : le producteur alimentait `g3.events` lors de la vérification du 31 décembre à 18 h 01 UTC.
+- **Batch** : `g3_batch_quotidien` a tourné sur le serveur pour la journée du 4 novembre 2026 (1 h 40), la seule
+  chargée. Six tâches sur sept ont réussi : ingestion, bronze, silver, gold, contrôles qualité et chargement
+  Elasticsearch. Le run reste marqué « échoué » à cause de la septième, `comparaison_mapreduce` : elle est corrigée
+  (#118), mais n'a pas été relancée. Les autres tâches n'en dépendent pas.
+- **Flux** : le producteur alimentait `g3.events` lors de la vérification du 1er janvier 2027 à 12 h 21 UTC.
 - **Streaming** : le job Spark est arrêté sur le serveur. L'enseignante l'a stoppé à cause d'un défaut de Spark 4.1.1,
-  corrigé depuis ; il n'a pas été relancé. Les indicateurs 1 à 6 n'y sont donc pas alimentés. Ils ont été démontrés
-  de bout en bout en local le 25 décembre (captures au chapitre 8 du rapport).
+  corrigé depuis ; il n'a pas été relancé. Les indicateurs 1 à 6 n'y sont donc plus alimentés : Elasticsearch garde
+  les données du 29 décembre. Ils ont été démontrés de bout en bout en local le 25 décembre.
 
 ## Dernière sortie de verify.sh (horodatée)
 
-Exécution du **31 décembre 2026 à 18 h 01 UTC**, sur le serveur, avec le compte `g3e1`. Le tableau résume les
-résultats ; ce n'est pas la sortie brute du script.
+Exécution du **1er janvier 2027 à 12 h 21 UTC**, sur le serveur, avec le compte `g3e1`, en 3 secondes. Le tableau
+résume les résultats ; ce n'est pas la sortie brute du script.
 
 | Contrôle | Résultat | Détail |
 |---|---|---|
-| Kafka, topic `g3.events` | OK | 3 partitions, 329 423 messages, dernier message il y a 0 min |
-| HDFS `/datalake/g3/bronze` | OK | 24 fichiers, environ 1 Go |
-| HDFS `/datalake/g3/silver` | KO | zone vide : les données silver sont dans les tables Iceberg |
-| HDFS `/datalake/g3/gold` | KO | zone vide : même raison |
-| Catalogue Iceberg `iceberg-rest:8181` | KO | nom non résolu depuis le conteneur de vérification |
-| Airflow `airflow-apiserver:8080` | KO | HTTP 405 |
-| Elasticsearch `elasticsearch:9200` | KO | HTTP 403 |
-| **Bilan** | | **5 échecs, 0 avertissement** |
+| HDFS `/datalake/g3/bronze` | OK | 24 fichiers, 999,9 Mo |
+| HDFS `/warehouse/g3_silver` | OK | 141 fichiers, 698,4 Mo |
+| HDFS `/warehouse/g3_gold` | OK | 227 fichiers, 762,4 Mo |
+| Kafka, topic `g3.events` | OK | 3 partitions, 668 217 messages, dernier message il y a 0 min |
+| Iceberg `g3_bronze.pageviews` | OK | 118 606 440 lignes |
+| Iceberg `g3_silver.pageviews` | OK | 67 317 250 lignes |
+| Iceberg `g3_silver.recentchange` | OK | 460 126 lignes |
+| Iceberg `g3_gold.fait_consultation` | OK | 67 317 250 lignes |
+| Iceberg, autres tables gold remplies | OK | `dim_acces` 2, `dim_page` 11 796 347, `dim_temps` 24, `dim_wiki` 7, `indicateurs_temps_reel` 1 349, `top_pages_jour` 700 |
+| Iceberg `g3_bronze.recentchange` | avertissement | vide : le flux brut n'est pas archivé sur le serveur, par choix (#96) |
+| Iceberg, deux tables de quarantaine | 2 avertissements | vides : aucun rejet |
+| Iceberg `ref_modifs_horaires`, `ref_vues_horaires`, `ref_vues_pages` | 3 KO | vides |
+| Airflow `g3_creer_tables` | OK | dernier run réussi |
+| Airflow `g3_batch_quotidien` | KO | dernier run échoué, à cause de `comparaison_mapreduce` |
+| Airflow `g3_fraicheur_streaming`, `g3_hello_wikipulse` | 2 KO | jamais lancés |
+| Elasticsearch `g3-batch-2026.11.04` | OK | 226 documents |
+| Elasticsearch `g3-temps-reel-2026.12.29` | OK | 55 976 documents |
+| Fraîcheur de `g3-temps-reel` | KO | dernière fenêtre terminée il y a 3 621 min : streaming arrêté |
+| Elasticsearch `g3-croise` | avertissement | aucun document |
+| **Bilan** | | **7 échecs, 4 avertissements** |
 
-Ces échecs viennent de l'emplacement des données, des droits du compte et du réseau du conteneur de vérification.
-Ils laissent Iceberg, Airflow et Elasticsearch non vérifiés par le script : les requêtes ci-dessous les contrôlent
-autrement.
+Les sept échecs décrivent l'état réel de la plateforme : références historiques non calculées, tâche MapReduce non
+relancée, deux DAG jamais lancés et streaming arrêté. Les cinq briques (HDFS, Kafka, Iceberg, Airflow,
+Elasticsearch) répondent toutes au script.
 
 Pour relancer, dans un terminal JupyterLab, à la racine du dépôt :
 
@@ -76,8 +90,8 @@ Requêtes 1 à 4 : Spark SQL, dans une session où le catalogue `lake` est confi
    SELECT COUNT(*) FROM lake.g3_gold.fait_consultation WHERE to_date(ts) = DATE '2026-11-04';
    ```
 
-   -> 67 317 250 lignes (valeur mesurée en local sur les mêmes 24 fichiers,
-   [`mesures-batch.md`](docs/rapport/mesures-batch.md)).
+   -> 67 317 250 lignes, comme dans la sortie de `verify.sh` ci-dessus et dans la mesure locale sur les mêmes
+   24 fichiers ([`mesures-batch.md`](docs/rapport/mesures-batch.md)).
 
 3. Instantanés Iceberg :
 
@@ -103,7 +117,7 @@ Requêtes 1 à 4 : Spark SQL, dans une session où le catalogue `lake` est confi
    curl -s -u "g3:$ES_PASSWORD" "http://elasticsearch:9200/g3-batch-2026.11.04/_count"
    ```
 
-   -> `"count":56202` (indicateurs 7 à 9 du 4 novembre). La fraîcheur de moins de 5 minutes ne se vérifie que
+   -> `"count":226` (indicateurs 7 à 9 du 4 novembre). La fraîcheur de moins de 5 minutes ne se vérifie que
    si le streaming tourne : `./verify.sh` l'affiche alors pour `g3-temps-reel`.
 
 6. API :
