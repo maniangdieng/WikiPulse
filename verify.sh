@@ -12,7 +12,8 @@
 #   GROUPE            g3 par défaut en mode serveur
 #   ES_PASSWORD       mot de passe du compte Elasticsearch du groupe (donné par l'enseignante)
 #   AIRFLOW_USER, AIRFLOW_PASSWORD   compte Airflow du groupe ; AIRFLOW_URL si l'adresse par défaut
-#                     ne répond pas ; ICEBERG_REST_URI, WEBHDFS_URL de même
+#                     ne répond pas ; WEBHDFS_URL de même
+#   ICEBERG_WAREHOUSE entrepôt Iceberg du serveur sur HDFS (/warehouse par défaut)
 #   CA_PLATEFORME     certificat racine de la plateforme, si une adresse est en https
 # Code de retour : 0 si aucun contrôle n'est en échec [ KO ], 1 sinon. En mode serveur, un contrôle
 # impossible (service injoignable, mot de passe absent, zone ou table vide, DAG jamais lancé) compte
@@ -60,7 +61,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
-from common.config import ZONES, charger_config, topic_recentchange
+from common.config import ZONES, _chemin_hdfs, charger_config, topic_recentchange
 
 SEUIL_FRAICHEUR_MIN = 5  # même seuil que le capteur de fraîcheur du streaming (#27)
 DELAI = 15  # secondes au plus par appel réseau : le total reste sous 2 minutes
@@ -127,14 +128,26 @@ print(f"WikiPulse — vérification sur le serveur DataPulse — {datetime.now(t
 print(f"Groupe : {G} · machine : {socket.gethostname()}")
 
 # ---------------------------------------------------------------------------------------------
-titre(f"1. HDFS : {cfg.datalake_root}")
+titre("1. HDFS")
 webhdfs = os.environ.get("WEBHDFS_URL", "http://namenode:9870").rstrip("/")
 utilisateur_hdfs = os.environ.get("HADOOP_USER_NAME", G)
-for zone in ("bronze", "silver", "gold"):
-    chemin = f"{cfg.datalake_root}/{zone}"
-    url = f"{webhdfs}/webhdfs/v1{chemin}?op=GETCONTENTSUMMARY&user.name={urllib.parse.quote(utilisateur_hdfs)}"
+# Sur le serveur, le catalogue lake range ses tables dans /warehouse/<espace>/<table>, hors de /datalake/g3 :
+# bronze contient les fichiers bruts, silver et gold sont les tables Iceberg.
+entrepot = _chemin_hdfs(os.environ.get("ICEBERG_WAREHOUSE", "/warehouse"))
+
+
+def hdfs(chemin, operation):
+    """Lecture par WebHDFS (le NameNode redirige vers le DataNode pour OPEN)."""
+    return http(f"{webhdfs}/webhdfs/v1{chemin}?op={operation}&user.name={urllib.parse.quote(utilisateur_hdfs)}")
+
+
+for chemin in (
+    f"{cfg.datalake_root}/bronze",
+    f"{entrepot}/{cfg.iceberg_prefixe}silver",
+    f"{entrepot}/{cfg.iceberg_prefixe}gold",
+):
     try:
-        resume = http(url)["ContentSummary"]
+        resume = hdfs(chemin, "GETCONTENTSUMMARY")["ContentSummary"]
         taille = resume["length"] / 1024**2
         texte = f"{chemin} : {resume['fileCount']} fichier(s), {taille:,.1f} Mo".replace(",", " ")
         (ok if resume["fileCount"] else ko)(texte + ("" if resume["fileCount"] else " (zone vide)"))
@@ -194,36 +207,45 @@ if Consumer:
 
 # ---------------------------------------------------------------------------------------------
 titre(f"3. Iceberg : tables {cfg.espace('bronze').rsplit('.', 1)[0]}.{cfg.iceberg_prefixe}*")
-rest = cfg.iceberg_rest_uri.rstrip("/")
-try:
-    prefixe = http(f"{rest}/v1/config").get("overrides", {}).get("prefix")
-    base = f"{rest}/v1/{prefixe}" if prefixe else f"{rest}/v1"
-    for zone in ZONES:
-        if zone == "quarantine" and cfg.groupe:
-            continue  # serveur : les tables *_quarantaine sont listées avec silver
-        espace = f"{cfg.iceberg_prefixe}{zone}"
+# Catalogue de type « hadoop » : version-hint.text donne le numéro du dernier vN.metadata.json, dont
+# l'instantané courant résume le nombre de lignes. Lu sur HDFS, sans démarrer Spark.
+# Tables vides par choix : le serveur n'archive pas le flux brut, qui contient les pseudonymes (#96).
+VIDES_ATTENDUES = {"bronze.recentchange"}
+for zone in ZONES:
+    if zone == "quarantine":
+        continue  # serveur : les tables *_quarantaine sont listées avec silver
+    espace = f"{cfg.iceberg_prefixe}{zone}"
+    try:
+        dossiers = hdfs(f"{entrepot}/{espace}", "LISTSTATUS")["FileStatuses"]["FileStatus"]
+    except Exception as erreur:  # noqa: BLE001
+        ko(f"{espace} : illisible dans {entrepot} ({raison(erreur)})")
+        continue
+    if not dossiers:
+        ko(f"{espace} : aucune table")
+    for table in sorted(d["pathSuffix"] for d in dossiers if d["type"] == "DIRECTORY"):
+        metadonnees = f"{entrepot}/{espace}/{table}/metadata"
         try:
-            tables = [t["name"] for t in http(f"{base}/namespaces/{espace}/tables").get("identifiers", [])]
-        except urllib.error.HTTPError as erreur:
-            (avert if zone == "quarantine" else ko)(f"{espace} : {raison(erreur)} (espace absent ?)")
+            version = hdfs(f"{metadonnees}/version-hint.text", "OPEN")
+            meta = hdfs(f"{metadonnees}/v{version}.metadata.json", "OPEN")
+        except Exception as erreur:  # noqa: BLE001
+            ko(f"{espace}.{table} : métadonnées illisibles ({raison(erreur)})")
             continue
-        if not tables:
-            (avert if zone == "quarantine" else ko)(f"{espace} : aucune table")
-        for table in sorted(tables):
-            meta = http(f"{base}/namespaces/{espace}/tables/{table}?snapshots=refs")["metadata"]
-            courant = meta.get("current-snapshot-id")
-            instantane = next((s for s in meta.get("snapshots", []) if s["snapshot-id"] == courant), None)
-            lignes = int(instantane["summary"].get("total-records", 0)) if instantane else 0
-            # Une quarantaine vide est une bonne nouvelle ; une table vide ailleurs, un pipeline arrêté.
-            texte = f"{espace}.{table} : {lignes:,} ligne(s)".replace(",", " ")
-            rejets = zone == "quarantine" or table.endswith("_quarantaine")
-            (ok if lignes else (avert if rejets else ko))(texte)
-except Exception as erreur:  # noqa: BLE001
-    ko(f"catalogue REST injoignable sur {rest} ({raison(erreur)}) : régler ICEBERG_REST_URI")
+        courant = meta.get("current-snapshot-id")
+        instantane = next((s for s in meta.get("snapshots", []) if s["snapshot-id"] == courant), None)
+        lignes = int(instantane["summary"].get("total-records", 0)) if instantane else 0
+        texte = f"{espace}.{table} : {lignes:,} ligne(s)".replace(",", " ")
+        if lignes:
+            ok(texte)
+        elif table.endswith("_quarantaine"):
+            avert(f"{texte} : aucun rejet")
+        elif f"{zone}.{table}" in VIDES_ATTENDUES:
+            avert(f"{texte} : flux brut non archivé sur le serveur, par choix")
+        else:
+            ko(texte)
 
 # ---------------------------------------------------------------------------------------------
 titre(f"4. Airflow : DAG {G}_*")
-airflow = os.environ.get("AIRFLOW_URL", "http://airflow-apiserver:8080").rstrip("/")
+airflow = os.environ.get("AIRFLOW_URL", "http://airflow-apiserver:8080/airflow").rstrip("/")
 compte = (os.environ.get("AIRFLOW_USER", G), os.environ.get("AIRFLOW_PASSWORD", ""))
 if not compte[1]:
     ko("AIRFLOW_PASSWORD non défini : Airflow non vérifié")
@@ -260,16 +282,26 @@ except RuntimeError as erreur:
     ko(f"{erreur} : Elasticsearch non vérifié")
 if identifiants:
     try:
-        url = f"{es}/_cat/indices/{cfg.prefixe_index}*?format=json&h=index,docs.count&s=index"
-        index = http(url, auth=identifiants)
+        # _cat/indices demande un droit sur le cluster que le compte du groupe n'a pas (HTTP 403) :
+        # on compte les documents par index avec une recherche.
+        reponse = http(
+            f"{es}/{cfg.prefixe_index}*/_search",
+            methode="POST",
+            corps={
+                "size": 0,
+                "track_total_hits": True,
+                "aggs": {"index": {"terms": {"field": "_index", "size": 100, "order": {"_key": "asc"}}}},
+            },
+            auth=identifiants,
+        )
+        index = reponse.get("aggregations", {}).get("index", {}).get("buckets", [])
         if not index:
-            ko(f"aucun index {cfg.prefixe_index}*")
-        else:
-            documents = sum(int(i["docs.count"] or 0) for i in index)
-            ok(f"{len(index)} index {cfg.prefixe_index}*, {documents:,} document(s)".replace(",", " "))
+            ko(f"aucun document dans {cfg.prefixe_index}*")
+        for i in index:
+            ok(f"{i['key']} : {i['doc_count']:,} document(s)".replace(",", " "))
         for famille, grave in (("temps-reel", True), ("croise", False)):
             reponse = http(
-                f"{es}/{cfg.alias_es(famille)}/_search?ignore_unavailable=true",
+                f"{es}/{cfg.alias_es(famille)}*/_search?ignore_unavailable=true",
                 methode="POST",
                 corps={"size": 0, "aggs": {"fin": {"max": {"field": "fenetre_fin"}}}},
                 auth=identifiants,
