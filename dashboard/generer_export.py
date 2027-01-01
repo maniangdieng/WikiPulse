@@ -33,6 +33,8 @@ FENETRE_TERMINEE = 'fenetre_fin <= "now"'
 # Fenêtre glissante qui couvre les 15 dernières minutes : elle a commencé il y a 13 à 16 minutes.
 DERNIERE_FENETRE_15MIN = 'fenetre_debut >= "now-16m" and fenetre_debut <= "now-13m"'
 
+CHAMPS_TEXTE_SERVEUR = {"wiki", "acces", "reference"}
+
 VUES = {  # id -> (famille d'index, champ de temps)
     "wikipulse-temps-reel": ("temps-reel", "fenetre_debut"),
     "wikipulse-croise": ("croise", "fenetre_debut"),
@@ -54,9 +56,14 @@ def _metrique(id_, type_, champ=None, libelle=None):
 
 
 def _termes(id_, schema, champ, taille, ordre_par="_key", sens="asc", libelle=None):
+    libelle = libelle or champ
+    # Serveur : nos modèles d'index n'y sont pas installés, Elasticsearch a donc typé ces champs en
+    # « text », non agrégeable, avec un sous-champ « .keyword ». En local, ils sont déjà en « keyword ».
+    if charger_config().groupe and champ in CHAMPS_TEXTE_SERVEUR:
+        champ = f"{champ}.keyword"
     return _agg(
         id_, "terms", schema, field=champ, size=taille, order=sens, orderBy=ordre_par,
-        otherBucket=False, missingBucket=False, customLabel=libelle or champ,
+        otherBucket=False, missingBucket=False, customLabel=libelle,
     )  # fmt: skip
 
 
@@ -161,8 +168,9 @@ def vues_de_donnees():
     objets = []
     cfg = charger_config()
     for id_, (famille, champ_temps) in VUES.items():
-        # L'id reste stable ; seul l'alias lu change (wikipulse-* en local, g3-* sur le serveur).
-        titre = cfg.alias_es(famille)
+        # L'id reste stable ; seuls les index lus changent : alias wikipulse-* en local, motif g3-…-* sur le
+        # serveur, où l'alias n'existe pas (il vient de nos modèles d'index, non installés).
+        titre = cfg.alias_es(famille) + ("-*" if cfg.groupe else "")
         attributs = {"title": titre, "name": titre}
         if champ_temps:
             attributs["timeFieldName"] = champ_temps

@@ -122,5 +122,23 @@ def test_vues_de_donnees_sur_les_index_du_groupe(monkeypatch):
     monkeypatch.delenv("ES_INDEX_PREFIX", raising=False)
     monkeypatch.setenv("GROUPE", "g3")
     vues = {o["id"]: o["attributes"]["title"] for o in generer.vues_de_donnees()}
-    assert vues["wikipulse-temps-reel"] == "g3-temps-reel"
-    assert vues["wikipulse-batch"] == "g3-batch"
+    assert vues["wikipulse-temps-reel"] == "g3-temps-reel-*"
+    assert vues["wikipulse-batch"] == "g3-batch-*"
+
+
+def test_champs_texte_agreges_par_keyword_sur_le_serveur(monkeypatch):
+    """Sans modèle d'index sur le serveur, « wiki » est un champ text : on agrège wiki.keyword."""
+
+    def champs():
+        return {
+            a["params"].get("field")
+            for v in _visuels()
+            for a in json.loads(v["attributes"]["visState"])["aggs"]
+            if a["type"] == "terms"
+        }
+
+    monkeypatch.delenv("GROUPE", raising=False)
+    assert "wiki" in champs()
+    monkeypatch.setenv("GROUPE", "g3")
+    assert {"wiki.keyword", "acces.keyword", "titre.keyword"} <= champs()
+    assert not {"wiki", "acces", "reference", "titre.keyword.keyword"} & champs()
